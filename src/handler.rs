@@ -1535,7 +1535,7 @@ fn check_for_updates(app: &mut App) {
 }
 
 fn set_remote_comments_visibility(app: &mut App, visibility: PrCommentsVisibility) {
-    if !matches!(app.diff_source, app::DiffSource::PullRequest(_)) {
+    if !matches!(app.diff_source, app::DiffSource::PullRequest(_)) && app.local_pr().is_none() {
         app.set_warning(":comments only applies in PR mode");
         return;
     }

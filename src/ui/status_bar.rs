@@ -237,6 +237,9 @@ fn with_head_commit(label: &str, app: &App) -> String {
 /// commit it is diffed against. Returns `None` only when there is nothing to
 /// add beyond `vcs:branch`, which now means an empty repository.
 fn header_source_chunk(app: &App) -> Option<String> {
+    if let Some(pr) = app.local_pr() {
+        return Some(format!("local PR #{} · {}", pr.number, pr.title));
+    }
     match &app.diff_source {
         // The working-tree family all diff against HEAD but never named it, so
         // the commit under review was only visible via `-r <sha>`. The

@@ -547,6 +547,7 @@ impl App {
 
         self.diff_files = diff_files;
         self.diff_source = diff_source;
+        self.clear_local_pr();
         self.revision_review = None;
         self.clear_commit_pane();
         self.input_mode = InputMode::Normal;
@@ -1216,6 +1217,7 @@ impl App {
         }
 
         self.diff_files = diff_files;
+        self.remap_local_pr_threads();
         self.clear_expanded_gaps();
         self.insert_commit_message_if_single();
 
@@ -1415,6 +1417,7 @@ impl App {
 
         self.diff_files = diff_files;
         self.diff_source = DiffSource::StagedUnstagedAndCommits(selected_ids);
+        self.clear_local_pr();
         self.revision_review = None;
         self.input_mode = InputMode::Normal;
         self.reset_diff_state();
@@ -2557,6 +2560,7 @@ mod tests {
             commit_selection: CommitSelectionStart::All,
             pr_target: None,
             pr_current_branch: false,
+            pr_local: false,
             repo_url_override: None,
             stdin_diff: None,
         };

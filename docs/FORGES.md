@@ -25,6 +25,12 @@ Everything under `src/forge/`. Backends shell out to `gh` (GitHub), `glab` (GitL
 
 **Submit pipeline** (`src/forge/submit.rs`): preflight maps each comment to an inline anchor (path + line + side) by walking displayed hunks → unmappable ones go to the resolver modal (move to summary, or omit) → confirmation modal (warns if head advanced) → post via `gh api --input -` (stdin: multi-comment payloads exceed CLI arg limits; see `GhCommandRunner::run_with_stdin`).
 
+**Local PR review** (`pr --local`) uses the combined local revision and working-tree
+source. Only the PR panel and read-only discussions come from the forge.
+`local_pr_threads` holds the original anchors so repeated reloads always map
+from the published head. Only thread fetches accept this local identity.
+Keep submit, draft mutations and remote reloads gated on `DiffSource::PullRequest`.
+
 ### Gotchas (forge and PR mode)
 
 F1. **`gh pr diff` must NOT use `--patch`** (per-commit mbox patches → duplicate file entries). Plain `gh pr diff` is cumulative. Test: `should_not_pass_patch_flag_to_gh_pr_diff`.

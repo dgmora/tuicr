@@ -1477,6 +1477,8 @@ pub struct App {
     pub current_pr_head: Option<String>,
     /// Extended PR metadata rendered at the top of the diff view. Populated in PR mode.
     pub pr_info: Option<crate::forge::traits::PullRequestInfo>,
+    /// Original forge anchors for a local PR review. Never remap an already mapped line.
+    local_pr_threads: Option<Vec<crate::forge::remote_comments::RemoteReviewThread>>,
     /// Built PR-info panel rows, reused until the width, PR metadata or theme
     /// changes (see `ui::pr_info_panel::pr_info_display_lines`).
     pub(crate) pr_info_rows_cache:
@@ -2303,6 +2305,8 @@ pub struct AppStartupOptions<'a> {
     /// `tuicr pr` without a target: open the PR for the checkout's current
     /// branch. Mutually exclusive with `pr_target`.
     pub pr_current_branch: bool,
+    /// Attach PR context to a local working-tree review.
+    pub pr_local: bool,
     /// `--repo-url` or `--remote` override for PR operations, resolved into a
     /// `ForgeRepository`. When `Some`, the canonical resolver short-circuits
     /// the `gh api` parent lookup and uses this value directly.

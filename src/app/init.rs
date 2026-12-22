@@ -43,6 +43,7 @@ impl App {
                     comments_visibility: options.pr_comments_visibility,
                 },
                 options.vcs_open_options(),
+                options.pr_local.then_some(options),
             );
         }
 
@@ -185,6 +186,22 @@ impl App {
             return Ok(app);
         }
 
+        Self::new_checkout(
+            theme,
+            comment_type_configs,
+            output_to_stdout,
+            options,
+            draft_paths,
+        )
+    }
+
+    fn new_checkout(
+        theme: Theme,
+        comment_type_configs: Option<Vec<CommentTypeConfig>>,
+        output_to_stdout: bool,
+        options: AppStartupOptions<'_>,
+        draft_paths: &[String],
+    ) -> Result<Self> {
         let vcs = crate::profile::time("startup.detect_vcs", || {
             detect_vcs(
                 options.git_backend_preference,
@@ -649,6 +666,7 @@ impl App {
             pr_submit_rx: None,
             current_pr_head: None,
             pr_info: None,
+            local_pr_threads: None,
             pr_info_rows_cache: std::cell::RefCell::new(None),
             forge_backend_options: ForgeBackendOptions::default(),
             should_quit: false,
@@ -887,6 +905,7 @@ impl App {
                 comments_visibility: None,
             },
             VcsOpenOptions::default(),
+            None,
         )
     }
 
@@ -900,6 +919,7 @@ impl App {
         commit_selection: CommitSelectionStart,
         display_options: PrDisplayOptions,
         vcs_open_options: VcsOpenOptions,
+        local_options: Option<AppStartupOptions<'_>>,
     ) -> Result<Self> {
         use crate::forge::pr_open::open_pull_request;
 
@@ -970,6 +990,36 @@ impl App {
                 crate::forge::traits::PullRequestTarget::number(number, format!("branch {branch}"))
             }
         };
+        if let Some(options) = local_options {
+            let root = local_repo_root
+                .as_deref()
+                .ok_or(TuicrError::NotARepository)?;
+            let info = backend.get_pull_request_info(parsed)?;
+            let range = crate::forge::local_pr_range(root, &info.details)?;
+            // Keep the normal combined review's session, editor, watch and reload
+            // paths. Only a remote DiffSource::PullRequest can enter submission.
+            let mut app = Self::new_checkout(
+                theme,
+                comment_type_configs,
+                output_to_stdout,
+                AppStartupOptions {
+                    revisions: Some(&range),
+                    working_tree: true,
+                    commit_selection: CommitSelectionStart::All,
+                    ..options
+                },
+                &[],
+            )?;
+            app.local_pr_threads = Some(Vec::new());
+            app.forge_backend_options = display_options.backend;
+            if let Some(visibility) = display_options.comments_visibility {
+                app.session.remote_comments_visibility = visibility;
+            }
+            app.spawn_pr_threads_fetch(&info.details, Some(root.to_owned()));
+            app.pr_info = Some(info);
+            app.rebuild_annotations();
+            return Ok(app);
+        }
         let mut opened = open_pull_request(
             backend.as_ref(),
             parsed,

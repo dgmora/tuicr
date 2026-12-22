@@ -61,6 +61,7 @@ which install methods it supports.
 tuicr -w                    # review uncommitted changes (plain `tuicr` opens a target picker)
 tuicr -r main..HEAD         # or a commit range
 tuicr pr 125                # or a PR/MR/change on any supported forge
+tuicr pr 125 --local        # review unpublished changes alongside PR comments
 ```
 
 1. Scroll with `j` / `k`; jump between files with `{` / `}`.

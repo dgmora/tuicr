@@ -1,6 +1,41 @@
 use super::*;
 
 impl App {
+    pub(crate) fn local_pr(&self) -> Option<&crate::forge::traits::PullRequestDetails> {
+        self.local_pr_threads.as_ref()?;
+        Some(&self.pr_info.as_ref()?.details)
+    }
+
+    pub(in crate::app) fn clear_local_pr(&mut self) {
+        if self.local_pr_threads.take().is_some() {
+            self.pr_info = None;
+            self.pr_threads_rx = None;
+            self.forge_review_threads_loading = false;
+            self.forge_review_threads.clear();
+            self.forge_review_summaries.clear();
+        }
+    }
+
+    pub(in crate::app) fn remap_local_pr_threads(&mut self) {
+        let (Some(original), Some(info)) = (&self.local_pr_threads, &self.pr_info) else {
+            return;
+        };
+        // A commit subset can have different old and new sides. Restore
+        // checkout anchors only when returning to the cumulative review.
+        if Self::is_strict_commit_selection(self.commit_selection_range, self.review_commits.len())
+        {
+            self.forge_review_threads.clear();
+            return;
+        }
+        self.forge_review_threads.clone_from(original);
+        crate::forge::remap_threads(
+            &self.vcs_info.root_path,
+            &info.details.head_sha,
+            &self.diff_files,
+            &mut self.forge_review_threads,
+        );
+    }
+
     /// Shared tail of every PR path that assigns `diff_files`: place (or drop)
     /// the commit-message pseudo-file, then sort, expand and re-annotate.
     ///
@@ -93,6 +128,7 @@ impl App {
         self.range_diff_files = None;
         self.saved_inline_selection = None;
         self.reset_diff_state();
+        self.local_pr_threads = None;
         self.pr_info = Some(pr_info);
 
         // PR mode populates the inline selector with the PR's commits when
@@ -1079,7 +1115,7 @@ impl App {
         }
         match &self.diff_source {
             DiffSource::PullRequest(pr) => Some(&pr.url),
-            _ => None,
+            _ => self.local_pr().map(|pr| pr.url.as_str()),
         }
     }
 
@@ -1366,18 +1402,12 @@ impl App {
                 // Validate against the currently open PR. If the user has
                 // opened a different PR (or left PR mode) while the fetch
                 // was in flight, drop the result silently.
-                let current = match &self.diff_source {
-                    DiffSource::PullRequest(pr) => Some((
-                        pr.key.repository.clone(),
-                        pr.key.number,
-                        pr.key.head_sha.clone(),
-                    )),
-                    _ => None,
-                };
-                let still_relevant = current
-                    .as_ref()
-                    .map(|(r, n, sha)| *r == repository && *n == pr_number && *sha == head_sha)
-                    .unwrap_or(false);
+                let still_relevant = self.pr_result_is_current(&repository, pr_number, &head_sha)
+                    || self.local_pr().is_some_and(|pr| {
+                        pr.repository == repository
+                            && pr.number == pr_number
+                            && pr.head_sha == head_sha
+                    });
                 if !still_relevant {
                     return;
                 }
@@ -1385,8 +1415,13 @@ impl App {
                 let mut threads_loaded = false;
                 match threads {
                     Ok(t) => {
-                        self.forge_review_threads =
-                            crate::forge::remote_comments::dedupe_threads(t);
+                        let threads = crate::forge::remote_comments::dedupe_threads(t);
+                        if let Some(original) = &mut self.local_pr_threads {
+                            *original = threads;
+                            self.remap_local_pr_threads();
+                        } else {
+                            self.forge_review_threads = threads;
+                        }
                         threads_loaded = true;
                     }
                     Err(e) => {
@@ -1410,7 +1445,7 @@ impl App {
                         }
                     }
                 }
-                if !had_error {
+                if !had_error && self.local_pr_threads.is_none() {
                     self.prune_locked_comments();
                     let _ = self.save_current_session_merging_external();
                 }

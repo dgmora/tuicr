@@ -290,6 +290,7 @@ impl App {
                 Ok(diff_files) => {
                     self.diff_files = diff_files;
                     self.diff_source = DiffSource::StagedAndUnstaged;
+                    self.clear_local_pr();
                     self.revision_review = None;
 
                     // Update session for new files
@@ -1174,6 +1175,7 @@ impl App {
             self.diff_watch_reload = None;
         }
         self.diff_source = DiffSource::CommitRange(selected_ids);
+        self.clear_local_pr();
         self.revision_review = None;
         self.input_mode = InputMode::Normal;
 
@@ -1255,6 +1257,8 @@ impl App {
             self.revision_draft_paths(),
             self.theme.syntax_highlighter(),
         )?;
+
+        self.remap_local_pr_threads();
 
         // Register the files in the session. `r`, `R` and the comment path all
         // look a file up here, so a file reachable only through a narrowed

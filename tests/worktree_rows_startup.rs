@@ -61,6 +61,7 @@ fn options(revisions: Option<&str>, working_tree: bool) -> AppStartupOptions<'_>
         commit_selection: CommitSelectionStart::All,
         pr_target: None,
         pr_current_branch: false,
+        pr_local: false,
         repo_url_override: None,
         stdin_diff: None,
     }

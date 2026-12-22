@@ -13,6 +13,8 @@ pub mod gitea;
 pub mod github;
 pub mod gitlab;
 pub mod local_git;
+mod local_review;
+pub(crate) use local_review::{local_pr_range, remap_threads};
 pub mod pr_open;
 pub mod remote_comments;
 pub mod remote_url;

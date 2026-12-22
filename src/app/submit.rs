@@ -2,6 +2,14 @@ use super::*;
 use crate::forge::traits::SubmitReceipts;
 
 impl App {
+    fn warn_submit_requires_remote(&mut self) {
+        self.set_warning(if self.local_pr().is_some() {
+            "Open the remote PR without --local to submit a review"
+        } else {
+            ":submit only applies in PR mode"
+        });
+    }
+
     /// Drive `:submit*` preflight: walk every local-draft comment in the
     /// current PR session, map each one against the displayed diff, bucket
     /// the results, and transition into the resolver (when there are
@@ -29,7 +37,7 @@ impl App {
         };
 
         let DiffSource::PullRequest(pr) = &self.diff_source else {
-            self.set_warning(":submit only applies in PR mode");
+            self.warn_submit_requires_remote();
             return;
         };
         // A merged or closed PR takes only a Comment review; votes and drafts stay blocked.
@@ -205,7 +213,7 @@ impl App {
     /// confirmation modal follows.
     pub fn start_submit_action_picker(&mut self) {
         if !matches!(self.diff_source, DiffSource::PullRequest(_)) {
-            self.set_warning(":submit only applies in PR mode");
+            self.warn_submit_requires_remote();
             return;
         }
         self.submit_picker_cursor = 0;
@@ -573,7 +581,7 @@ impl App {
     pub fn forge_kind(&self) -> Option<crate::forge::traits::ForgeKind> {
         match &self.diff_source {
             DiffSource::PullRequest(pr) => Some(pr.key.repository.kind),
-            _ => None,
+            _ => self.local_pr().map(|pr| pr.repository.kind),
         }
     }
 

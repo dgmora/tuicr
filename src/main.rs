@@ -316,6 +316,7 @@ fn main() -> anyhow::Result<()> {
                 commit_selection,
                 pr_target: cli_args.pr_target.as_deref(),
                 pr_current_branch: cli_args.pr_current_branch,
+                pr_local: cli_args.pr_local,
                 repo_url_override,
                 stdin_diff: stdin_diff.as_deref(),
             },
