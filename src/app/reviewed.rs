@@ -435,7 +435,8 @@ impl App {
             .copied()
     }
 
-    /// The first unreviewed hunk on screen after `(file_idx, hunk_idx)`.
+    /// The first unreviewed hunk on screen after `(file_idx, hunk_idx)`,
+    /// skipping other files already marked reviewed as a whole.
     ///
     /// Walks `diff_files` rather than `line_annotations`: single-file view
     /// only annotates the current file, so the next file's hunks are not there.
@@ -443,6 +444,7 @@ impl App {
         self.filtered_file_indices()
             .into_iter()
             .filter(|&idx| idx >= file_idx && !self.should_collapse_file(idx))
+            .filter(|&idx| idx == file_idx || !self.session.is_diff_reviewed(&self.diff_files[idx]))
             .flat_map(|idx| (0..self.diff_files[idx].hunks.len()).map(move |hunk| (idx, hunk)))
             .find(|&(idx, hunk)| {
                 (idx, hunk) > (file_idx, hunk_idx) && !self.is_hunk_reviewed(idx, hunk)

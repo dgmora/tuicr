@@ -2412,6 +2412,51 @@ fn should_advance_into_next_file_after_last_hunk_reviewed_in_single_file_view() 
 }
 
 #[test]
+fn should_skip_an_open_reviewed_file_when_advancing_by_hunk() {
+    let mut app = advance_app(&["a.rs", "b.rs", "c.rs"], 1);
+    app.toggle_reviewed_for_file_idx(1, false);
+    app.jump_to_file(1);
+    app.toggle_file_collapse();
+    app.diff_state.cursor_line = app.hunk_header_line(0, 0).expect("missing hunk header");
+
+    app.toggle_hunk_reviewed();
+
+    assert_eq!(app.diff_state.current_file_idx, 2);
+    assert_eq!(
+        app.diff_state.cursor_line,
+        app.hunk_header_line(2, 0).unwrap()
+    );
+}
+
+#[test]
+fn should_skip_a_reviewed_file_when_advancing_by_hunk_in_single_file_view() {
+    let mut app = single_file_advance_app(&["a.rs", "b.rs", "c.rs"], 1);
+    app.toggle_reviewed_for_file_idx(1, false);
+    app.jump_to_file(0);
+    app.diff_state.cursor_line = app.hunk_header_line(0, 0).expect("missing hunk header");
+
+    app.toggle_hunk_reviewed();
+
+    assert_eq!(app.diff_state.current_file_idx, 2);
+}
+
+#[test]
+fn should_advance_within_an_open_reviewed_file() {
+    let mut app = advance_app(&["a.rs"], 2);
+    app.toggle_reviewed_for_file_idx(0, false);
+    app.jump_to_file(0);
+    app.toggle_file_collapse();
+    app.diff_state.cursor_line = app.hunk_header_line(0, 0).expect("missing hunk header");
+
+    app.toggle_hunk_reviewed();
+
+    assert_eq!(
+        app.diff_state.cursor_line,
+        app.hunk_header_line(0, 1).unwrap()
+    );
+}
+
+#[test]
 fn should_advance_to_next_file_after_marking_reviewed_in_single_file_view() {
     let mut app = single_file_advance_app(&["a.rs", "b.rs"], 1);
 
