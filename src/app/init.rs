@@ -285,10 +285,15 @@ impl App {
                     highlighter,
                     options.path_filter,
                 )?;
-                let session = Self::load_or_create_staged_unstaged_and_commits_session(
-                    &vcs_info,
-                    &commit_ids,
-                );
+                let session = if options.pr_local {
+                    Self::load_or_create_local_pr_session(
+                        &vcs_info,
+                        &commit_ids,
+                        options.pr_comments_visibility,
+                    )
+                } else {
+                    Self::load_or_create_staged_unstaged_and_commits_session(&vcs_info, &commit_ids)
+                };
                 let (worktree_status, all_commits) = Self::combined_commit_rows(
                     vcs.as_ref(),
                     &vcs_info.root_path,
@@ -1045,7 +1050,6 @@ impl App {
     ) -> Result<Self> {
         let crate::forge::LocalPrContext { info, range } = context;
         let forge_backend_options = options.forge_backend_options;
-        let comments_visibility = options.pr_comments_visibility;
         let mut app = Self::new_checkout(
             vcs,
             theme,
@@ -1061,9 +1065,6 @@ impl App {
         )?;
         app.local_pr_threads = Some(Vec::new());
         app.forge_backend_options = forge_backend_options;
-        if let Some(visibility) = comments_visibility {
-            app.session.remote_comments_visibility = visibility;
-        }
         app.pr_info = Some(info);
         app.rebuild_annotations();
         Ok(app)

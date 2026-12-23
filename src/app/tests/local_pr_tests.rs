@@ -230,3 +230,32 @@ fn should_refresh_again_when_a_reload_was_requested_during_a_refresh() {
 
     assert!(app.local_pr_refresh.is_some_and(|refresh| !refresh.repeat));
 }
+
+#[test]
+fn should_continue_the_branch_review_when_reopening_on_new_commits() {
+    let _reviews = TestReviewsDir::new();
+    let checkout = Checkout::new();
+    let mut app = checkout.open();
+    review_everything(&mut app);
+    let previous_id = app.session.id.clone();
+    let mut range = app.session.commit_range.clone().unwrap();
+
+    range.push(checkout.commit("changed.txt", "base\npublished\nlocal\n"));
+    let reopened = checkout.open();
+
+    assert_review_kept_and_changed_file_unmarked(&reopened);
+    assert_eq!(reopened.session.commit_range, Some(range));
+    assert_ne!(reopened.session.id, previous_id);
+}
+
+#[test]
+fn should_open_a_fresh_review_on_new_commits_of_a_detached_checkout() {
+    let _reviews = TestReviewsDir::new();
+    let checkout = Checkout::new();
+    checkout.git(&["checkout", "-q", "--detach"]);
+    review_everything(&mut checkout.open());
+
+    checkout.commit("changed.txt", "base\npublished\nlocal\n");
+
+    assert_eq!(checkout.open().session.comment_count(), 0);
+}

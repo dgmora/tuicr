@@ -52,6 +52,8 @@ commits, staged changes and working-tree edits.
   threads follow surviving lines in the cumulative diff. Use `:comments all` to
   see outdated threads, including ones whose lines disappeared. Selecting a
   subset of commits hides inline discussions until you select the full range.
+- Reopening after new commits continues the latest local review of the branch.
+  On a detached `HEAD`, only a review of the same commits is resumed.
 - Local marks and drafts use the corresponding `-r … -w` session. They stay
   separate from remote review drafts. After pushing, reopen with `tuicr pr 125`
   to review the published revision and submit.

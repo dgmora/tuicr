@@ -32,7 +32,8 @@ ordinary local reload, with `refresh_revision_range` re-resolving the
 `<merge base>..HEAD` range, then `spawn_local_pr_refresh` refetches the PR.
 Landing it (`finish_local_pr_refresh`, only in Normal mode) updates the PR
 details and the range, and refetches the discussions. A moved PR head is never
-a new session here. `local_pr_threads` holds the original anchors so repeated
+a new session here. Opening on a range with no session continues the branch's
+latest combined session (`App::load_or_create_local_pr_session`). `local_pr_threads` holds the original anchors so repeated
 reloads always map from the published head.
 Keep submit, draft mutations and remote reloads gated on `DiffSource::PullRequest`.
 

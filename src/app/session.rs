@@ -748,6 +748,51 @@ impl App {
         session
     }
 
+    /// Session for a `pr --local` review: the one saved for these exact commits,
+    /// else the branch's latest combined review, carried over to these commits.
+    /// A detached checkout names no branch to look up.
+    pub(in crate::app) fn load_or_create_local_pr_session(
+        vcs_info: &VcsInfo,
+        commit_ids: &[String],
+        comments_visibility: Option<crate::forge::remote_comments::PrCommentsVisibility>,
+    ) -> ReviewSession {
+        let source = SessionDiffSource::StagedUnstagedAndCommits;
+        let newest_commit_id = commit_ids.last().unwrap().clone();
+        let branch_name = vcs_info.branch_name.as_deref();
+        let exact = load_latest_session_for_context(
+            &vcs_info.root_path,
+            branch_name,
+            &newest_commit_id,
+            source,
+            Some(commit_ids),
+        )
+        .ok()
+        .flatten();
+        if let Some((_, session)) = exact {
+            return session;
+        }
+        let earlier = branch_name.and_then(|branch| {
+            crate::persistence::load_latest_session_for_branch(&vcs_info.root_path, branch, source)
+                .ok()
+                .flatten()
+        });
+        if let Some((_, earlier)) = earlier {
+            return ReviewSession {
+                id: uuid::Uuid::new_v4().to_string(),
+                base_commit: newest_commit_id,
+                commit_range: Some(commit_ids.to_vec()),
+                updated_at: Utc::now(),
+                ..earlier
+            };
+        }
+        let mut session =
+            Self::load_or_create_staged_unstaged_and_commits_session(vcs_info, commit_ids);
+        if let Some(visibility) = comments_visibility {
+            session.remote_comments_visibility = visibility;
+        }
+        session
+    }
+
     pub(in crate::app) fn load_or_create_staged_unstaged_and_commits_session(
         vcs_info: &VcsInfo,
         commit_ids: &[String],
