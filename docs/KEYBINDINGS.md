@@ -388,7 +388,8 @@ On a review opened from a symbolic revision expression (`tuicr -r main..HEAD`), 
 expression again before reloading. Commits made since the review opened join the same session:
 reviewed marks on unchanged files stay, changed files reset, and comments remain. A range pinned
 to explicit commit SHAs keeps its original commits. A combined review (`-r … -w`) keeps its
-original range: `:e` refreshes only its staged/unstaged rows.
+original range: `:e` refreshes only its staged/unstaged rows. A
+[local PR review](GITHUB.md#review-local-changes) follows `HEAD`.
 
 `:wq`, `:x`, and `ZZ` copy the review to the clipboard when comments exist. By default `:wq`/`:x`
 ask first and `ZZ` copies without asking. Set `copy_on_quit = "always"` to never be asked, or

@@ -9,6 +9,7 @@ impl App {
     pub(in crate::app) fn clear_local_pr(&mut self) {
         if self.local_pr_threads.take().is_some() {
             self.pr_info = None;
+            self.local_pr_refresh = None;
             self.pr_threads_rx = None;
             self.forge_review_threads_loading = false;
             self.forge_review_threads.clear();
@@ -34,6 +35,98 @@ impl App {
             &self.diff_files,
             &mut self.forge_review_threads,
         );
+    }
+
+    pub fn pr_reload_started_at(&self) -> Option<Instant> {
+        self.pr_reload_state
+            .as_ref()
+            .map(|reload| reload.started_at)
+            .or_else(|| self.local_pr_refresh.as_ref().map(|r| r.started_at))
+    }
+
+    /// The forge half of `:e` on a local PR review: the diff itself comes from
+    /// the ordinary local reload. No-op for every other review.
+    pub fn spawn_local_pr_refresh(&mut self) {
+        use crate::forge::traits::PullRequestTarget;
+
+        if let Some(refresh) = &mut self.local_pr_refresh {
+            refresh.repeat = true;
+            return;
+        }
+        let Some(pr) = self.local_pr() else {
+            return;
+        };
+        let target = PullRequestTarget::with_repository(
+            pr.repository.clone(),
+            pr.number,
+            pr.number.to_string(),
+        );
+        let repository = pr.repository.clone();
+        let root = self.vcs_info.root_path.clone();
+        let options = self.forge_backend_options;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.local_pr_refresh = Some(LocalPrRefresh {
+            started_at: Instant::now(),
+            repeat: false,
+            rx,
+        });
+        std::thread::spawn(move || {
+            let backend =
+                crate::forge::create_forge_backend(&repository, Some(root.clone()), options);
+            let result = crate::forge::fetch_local_pr(backend.as_ref(), target, &root)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(result);
+        });
+    }
+
+    /// Applies a landed refresh. Waits for Normal mode, because moving the
+    /// review under an open comment editor would shift its anchor.
+    pub fn poll_local_pr_refresh(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+
+        if self.input_mode != InputMode::Normal {
+            return;
+        }
+        let Some(refresh) = &self.local_pr_refresh else {
+            return;
+        };
+        let result = match refresh.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the refresh stopped unexpectedly".to_string()),
+        };
+        let repeat = refresh.repeat;
+        self.local_pr_refresh = None;
+        match result {
+            Ok(context) => self.finish_local_pr_refresh(context),
+            Err(e) => self.set_error(format!("PR refresh failed: {e}")),
+        }
+        if repeat {
+            self.spawn_local_pr_refresh();
+        }
+    }
+
+    pub(in crate::app) fn finish_local_pr_refresh(
+        &mut self,
+        context: crate::forge::LocalPrContext,
+    ) {
+        let on_overview = self.diff_state.cursor_line < self.review_comments_render_height();
+        let anchor = self.capture_pr_cursor_anchor().filter(|_| !on_overview);
+        let details = context.info.details.clone();
+        self.pr_info = Some(context.info);
+        if let Some(review) = &mut self.revision_review {
+            review.spec = Some(context.range);
+        }
+        if let Err(e) = self.refresh_revision_range() {
+            self.set_error(format!("Reload failed: {e}"));
+        }
+        self.rebuild_annotations();
+        if let Some(anchor) = anchor {
+            self.restore_pr_cursor_to_anchor(&anchor);
+        }
+        self.diff_state.cursor_line = self.diff_state.cursor_line.min(self.max_cursor_line());
+        self.ensure_cursor_visible();
+        self.spawn_pr_threads_fetch(&details, Some(self.vcs_info.root_path.clone()));
     }
 
     /// Shared tail of every PR path that assigns `diff_files`: place (or drop)
@@ -128,7 +221,7 @@ impl App {
         self.range_diff_files = None;
         self.saved_inline_selection = None;
         self.reset_diff_state();
-        self.local_pr_threads = None;
+        self.clear_local_pr();
         self.pr_info = Some(pr_info);
 
         // PR mode populates the inline selector with the PR's commits when

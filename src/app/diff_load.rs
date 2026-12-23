@@ -650,6 +650,7 @@ impl App {
         {
             self.reload_inline_selection()?;
         } else {
+            self.remap_local_pr_threads();
             self.insert_commit_message_if_single();
             self.sort_files_by_directory(true);
             self.expand_all_dirs();
@@ -802,10 +803,11 @@ impl App {
         }
     }
 
-    /// Re-resolves the `-r` expression and reloads in place when it now names
-    /// different commits. The session object is kept, so comments survive and
-    /// the normal content-hash reconciliation keeps reviewed marks on
-    /// unchanged files while resetting them on changed ones.
+    /// Re-resolves the `-r` expression (or the range of a `pr --local` review)
+    /// and reloads in place when it now names different commits. The session
+    /// object is kept, so comments survive and the normal content-hash
+    /// reconciliation keeps reviewed marks on unchanged files while resetting
+    /// them on changed ones.
     pub(crate) fn refresh_revision_range(&mut self) -> Result<RevisionRefresh> {
         let Some(review) = self.revision_review.clone() else {
             return Ok(RevisionRefresh::NotApplicable);
@@ -813,9 +815,11 @@ impl App {
         let Some(spec) = review.spec.as_deref() else {
             return Ok(RevisionRefresh::NotApplicable);
         };
-        if !matches!(self.diff_source, DiffSource::CommitRange(_)) {
-            return Ok(RevisionRefresh::NotApplicable);
-        }
+        let combined = match self.diff_source {
+            DiffSource::CommitRange(_) => false,
+            DiffSource::StagedUnstagedAndCommits(_) if self.local_pr().is_some() => true,
+            _ => return Ok(RevisionRefresh::NotApplicable),
+        };
 
         let new_range = self.vcs.resolve_revision_range(spec)?;
         let old_ids = review.range.commit_ids.as_ref();
@@ -835,7 +839,17 @@ impl App {
             draft_paths: review.draft_paths,
             spec: Some(spec.to_string()),
         };
-        let source = DiffSource::CommitRange(new_ids.clone());
+        let (source, session_source) = if combined {
+            (
+                DiffSource::StagedUnstagedAndCommits(new_ids.clone()),
+                SessionDiffSource::StagedUnstagedAndCommits,
+            )
+        } else {
+            (
+                DiffSource::CommitRange(new_ids.clone()),
+                SessionDiffSource::CommitRange,
+            )
+        };
         let diff_files = Self::fetch_diff_files_with_revision_review(
             self.vcs.as_ref(),
             &self.vcs_info.root_path,
@@ -844,12 +858,21 @@ impl App {
             self.theme.syntax_highlighter(),
             self.diff_load_options(),
         )?;
-        let review_commits: Vec<CommitInfo> = self
-            .vcs
-            .get_commits_info(&new_ids)?
-            .into_iter()
-            .rev()
-            .collect();
+        let review_commits = if combined {
+            let (status, rows) = Self::combined_commit_rows(
+                self.vcs.as_ref(),
+                &self.vcs_info.root_path,
+                &new_ids,
+                self.theme.syntax_highlighter(),
+                self.path_filter.as_deref(),
+            )?;
+            self.worktree_status = Some(status);
+            rows
+        } else {
+            let mut commits = self.vcs.get_commits_info(&new_ids)?;
+            commits.reverse();
+            commits
+        };
 
         // Counted before the identity transition resets the marks it reports.
         let invalidated = self.session.invalidated_diff_file_count(&diff_files);
@@ -863,7 +886,7 @@ impl App {
         let mut refreshed = self.session.clone();
         refreshed.base_commit = new_ids.last().cloned().unwrap_or_default();
         refreshed.commit_range = Some(new_ids.clone());
-        refreshed.diff_source = SessionDiffSource::CommitRange;
+        refreshed.diff_source = session_source;
         refreshed.updated_at = Utc::now();
         self.persist_refreshed_session(&refreshed, &diff_files)?;
 

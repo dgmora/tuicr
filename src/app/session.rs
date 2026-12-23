@@ -412,6 +412,7 @@ impl App {
         self.pr_load_rx.is_some()
             || self.pr_open_rx.is_some()
             || self.pr_reload_rx.is_some()
+            || self.local_pr_refresh.is_some()
             || self.pr_range_reload_rx.is_some()
             || self.pr_threads_rx.is_some()
             || self.pr_submit_rx.is_some()

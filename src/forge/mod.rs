@@ -14,7 +14,9 @@ pub mod github;
 pub mod gitlab;
 pub mod local_git;
 mod local_review;
-pub(crate) use local_review::{local_pr_range, remap_threads};
+#[cfg(test)]
+pub(crate) use local_review::local_pr_context;
+pub(crate) use local_review::{LocalPrContext, fetch_local_pr, remap_threads};
 pub mod pr_open;
 pub mod remote_comments;
 pub mod remote_url;

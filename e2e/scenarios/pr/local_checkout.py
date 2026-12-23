@@ -25,9 +25,9 @@ def main(s: Scenario) -> None:
     tui.wait_for("remote open thread: please reword").expect("staged change")
     screen = tui.diff_pane(tui.screen())
     assert screen.index("published line") < screen.index("please reword") < screen.index("unsaved draft"), screen
-    tui.cursor_on("staged change").keys("e")
+    tui.keys("e")
     assert wait_file(s.dir / "editor.path").read_text().strip() == str((repo / "A.txt").resolve())
-    tui.wait_for("Reloaded local PR").cursor_on("staged change").keys("r").wait_for("Files · 1/2")
+    tui.keys("r").wait_for("Files · 1/2")
     tui.cmd("submit approve").wait_for("remote PR")
     assert not tui.posts()
     repos.write(readme, "# demo\nlocal commit\nreplacement line\n")

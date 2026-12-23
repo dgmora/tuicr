@@ -44,11 +44,13 @@ an ancestor of HEAD or HEAD itself. tuicr never fetches or checks out a branch
 for you. The diff starts at the PR merge base and includes unpublished
 commits, staged changes and working-tree edits.
 
-- Press `e` to edit the checkout. Use `:e` after an agent edits files. Unchanged
-  files keep their reviewed marks.
-- The PR description and discussions come from the remote revision at open.
-  Inline threads follow surviving lines in the cumulative diff. Use `:comments all`
-  to see outdated threads, including ones whose lines disappeared. Selecting a
+- Press `e` to edit the checkout. Use `:e` after an agent edits files, creates
+  commits or pushes them. The review moves onto the new commits. All your
+  comments stay, at the line numbers they were written on, and unchanged files
+  keep their reviewed marks.
+- `:e` also refreshes the PR description and discussions from the forge. Inline
+  threads follow surviving lines in the cumulative diff. Use `:comments all` to
+  see outdated threads, including ones whose lines disappeared. Selecting a
   subset of commits hides inline discussions until you select the full range.
 - Local marks and drafts use the corresponding `-r … -w` session. They stay
   separate from remote review drafts. After pushing, reopen with `tuicr pr 125`

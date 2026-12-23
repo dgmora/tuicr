@@ -560,8 +560,8 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
             ),
             width,
         )
-    } else if let Some(reload) = app.pr_reload_state.as_ref() {
-        let glyph = crate::ui::selector::pr_open_spinner_glyph(reload.started_at.elapsed());
+    } else if let Some(started_at) = app.pr_reload_started_at() {
+        let glyph = crate::ui::selector::pr_open_spinner_glyph(started_at.elapsed());
         let content = format!(" {glyph} Reloading PR… ");
         let width = content.chars().count();
         (

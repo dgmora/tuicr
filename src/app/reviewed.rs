@@ -817,7 +817,7 @@ impl App {
             || self.pending_count.is_some()
             || self.forge_review_threads_loading
             || self.pr_submit_state.is_some()
-            || self.pr_reload_state.is_some()
+            || self.pr_reload_started_at().is_some()
             || self.pr_range_reload_state.is_some()
             || self.file_tree_prompt_editing()
         {

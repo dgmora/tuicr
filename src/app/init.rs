@@ -186,22 +186,6 @@ impl App {
             return Ok(app);
         }
 
-        Self::new_checkout(
-            theme,
-            comment_type_configs,
-            output_to_stdout,
-            options,
-            draft_paths,
-        )
-    }
-
-    fn new_checkout(
-        theme: Theme,
-        comment_type_configs: Option<Vec<CommentTypeConfig>>,
-        output_to_stdout: bool,
-        options: AppStartupOptions<'_>,
-        draft_paths: &[String],
-    ) -> Result<Self> {
         let vcs = crate::profile::time("startup.detect_vcs", || {
             detect_vcs(
                 options.git_backend_preference,
@@ -211,6 +195,24 @@ impl App {
                 },
             )
         })?;
+        Self::new_checkout(
+            vcs,
+            theme,
+            comment_type_configs,
+            output_to_stdout,
+            options,
+            draft_paths,
+        )
+    }
+
+    fn new_checkout(
+        vcs: Box<dyn VcsBackend>,
+        theme: Theme,
+        comment_type_configs: Option<Vec<CommentTypeConfig>>,
+        output_to_stdout: bool,
+        options: AppStartupOptions<'_>,
+        draft_paths: &[String],
+    ) -> Result<Self> {
         let vcs_info = vcs.info().clone();
         let highlighter =
             crate::profile::time("startup.syntax_highlighter", || theme.syntax_highlighter());
@@ -650,6 +652,7 @@ impl App {
             current_pr_head: None,
             pr_info: None,
             local_pr_threads: None,
+            local_pr_refresh: None,
             pr_info_rows_cache: std::cell::RefCell::new(None),
             forge_backend_options: ForgeBackendOptions::default(),
             should_quit: false,
@@ -977,30 +980,22 @@ impl App {
             let root = local_repo_root
                 .as_deref()
                 .ok_or(TuicrError::NotARepository)?;
-            let info = backend.get_pull_request_info(parsed)?;
-            let range = crate::forge::local_pr_range(root, &info.details)?;
-            // Keep the normal combined review's session, editor, watch and reload
-            // paths. Only a remote DiffSource::PullRequest can enter submission.
-            let mut app = Self::new_checkout(
+            let context = crate::forge::fetch_local_pr(backend.as_ref(), parsed, root)?;
+            let details = context.info.details.clone();
+            let vcs = crate::vcs::detect_vcs_in(
+                root,
+                options.git_backend_preference,
+                vcs_open_options.diff_options(),
+            )?;
+            let mut app = Self::from_local_pr(
+                context,
+                vcs,
                 theme,
                 comment_type_configs,
                 output_to_stdout,
-                AppStartupOptions {
-                    revisions: Some(&range),
-                    working_tree: true,
-                    commit_selection: CommitSelectionStart::All,
-                    ..options
-                },
-                &[],
+                options,
             )?;
-            app.local_pr_threads = Some(Vec::new());
-            app.forge_backend_options = display_options.backend;
-            if let Some(visibility) = display_options.comments_visibility {
-                app.session.remote_comments_visibility = visibility;
-            }
-            app.spawn_pr_threads_fetch(&info.details, Some(root.to_owned()));
-            app.pr_info = Some(info);
-            app.rebuild_annotations();
+            app.spawn_pr_threads_fetch(&details, Some(root.to_owned()));
             return Ok(app);
         }
         let mut opened = open_pull_request(
@@ -1034,6 +1029,43 @@ impl App {
         // Spawn thread-fetch on startup; the main event loop will drain
         // the receiver via `poll_pr_threads_events` once it begins.
         app.spawn_pr_threads_fetch(&details_for_threads, local_checkout_for_target);
+        Ok(app)
+    }
+
+    /// A `--local` review is the ordinary combined `-r … -w` review of the
+    /// checkout with the PR's context attached, so its session, editor, watch
+    /// and reload paths are the local ones.
+    pub(in crate::app) fn from_local_pr(
+        context: crate::forge::LocalPrContext,
+        vcs: Box<dyn VcsBackend>,
+        theme: Theme,
+        comment_type_configs: Option<Vec<CommentTypeConfig>>,
+        output_to_stdout: bool,
+        options: AppStartupOptions<'_>,
+    ) -> Result<Self> {
+        let crate::forge::LocalPrContext { info, range } = context;
+        let forge_backend_options = options.forge_backend_options;
+        let comments_visibility = options.pr_comments_visibility;
+        let mut app = Self::new_checkout(
+            vcs,
+            theme,
+            comment_type_configs,
+            output_to_stdout,
+            AppStartupOptions {
+                revisions: Some(&range),
+                working_tree: true,
+                commit_selection: CommitSelectionStart::All,
+                ..options
+            },
+            &[],
+        )?;
+        app.local_pr_threads = Some(Vec::new());
+        app.forge_backend_options = forge_backend_options;
+        if let Some(visibility) = comments_visibility {
+            app.session.remote_comments_visibility = visibility;
+        }
+        app.pr_info = Some(info);
+        app.rebuild_annotations();
         Ok(app)
     }
 

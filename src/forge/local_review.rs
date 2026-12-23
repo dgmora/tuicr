@@ -1,12 +1,36 @@
 //! Read-only PR context for a checkout review.
 use super::local_git::{is_hex_object_id, run_git_probe};
 use super::remote_comments::{RemoteCommentSide, RemoteReviewThread};
-use super::traits::PullRequestDetails;
+use super::traits::{ForgeBackend, PullRequestDetails, PullRequestInfo, PullRequestTarget};
 use crate::error::{Result, TuicrError};
 use crate::model::{DiffFile, DiffHunk};
 use std::path::Path;
 
-pub(crate) fn local_pr_range(root: &Path, pr: &PullRequestDetails) -> Result<String> {
+/// The forge side of a `--local` review and the checkout range it covers.
+#[derive(Debug)]
+pub(crate) struct LocalPrContext {
+    pub(crate) info: PullRequestInfo,
+    pub(crate) range: String,
+}
+
+pub(crate) fn fetch_local_pr(
+    backend: &dyn ForgeBackend,
+    target: PullRequestTarget,
+    root: &Path,
+) -> Result<LocalPrContext> {
+    let mut info = backend.get_pull_request_info(target)?;
+    if let Some(base_sha) = backend.resolve_diff_base_sha(&info.details) {
+        info.details.base_sha = base_sha;
+    }
+    local_pr_context(root, info)
+}
+
+pub(crate) fn local_pr_context(root: &Path, info: PullRequestInfo) -> Result<LocalPrContext> {
+    let range = local_pr_range(root, &info.details)?;
+    Ok(LocalPrContext { info, range })
+}
+
+fn local_pr_range(root: &Path, pr: &PullRequestDetails) -> Result<String> {
     if !is_hex_object_id(&pr.head_sha) || !is_hex_object_id(&pr.base_sha) {
         return Err(TuicrError::Forge("Invalid PR revision".into()));
     }

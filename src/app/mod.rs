@@ -925,6 +925,14 @@ pub enum PrReloadEvent {
     },
 }
 
+/// In-flight forge half of `:e` on a local PR review.
+struct LocalPrRefresh {
+    started_at: Instant,
+    /// `:e` was pressed again meanwhile, so this result may already be old.
+    repeat: bool,
+    rx: std::sync::mpsc::Receiver<std::result::Result<crate::forge::LocalPrContext, String>>,
+}
+
 /// In-flight commit-range re-fetch (PR mode). Drives a status-bar spinner
 /// and carries the cursor anchor we want to restore once the range diff
 /// lands.
@@ -1479,6 +1487,7 @@ pub struct App {
     pub pr_info: Option<crate::forge::traits::PullRequestInfo>,
     /// Original forge anchors for a local PR review. Never remap an already mapped line.
     local_pr_threads: Option<Vec<crate::forge::remote_comments::RemoteReviewThread>>,
+    local_pr_refresh: Option<LocalPrRefresh>,
     /// Built PR-info panel rows, reused until the width, PR metadata or theme
     /// changes (see `ui::pr_info_panel::pr_info_display_lines`).
     pub(crate) pr_info_rows_cache:
