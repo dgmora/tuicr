@@ -39,10 +39,19 @@ your latest submitted review and marks the commits that review already covered w
 ## Review local changes
 
 Run `tuicr pr 125 --local` on the PR branch, or `tuicr pr --local` to infer the
-PR. The checkout must contain the PR base and the published head must be
-an ancestor of HEAD or HEAD itself. tuicr never fetches or checks out a branch
-for you. The diff starts at the PR merge base and includes unpublished
-commits, staged changes and working-tree edits.
+PR. The checkout must contain the PR base. The diff starts at the PR merge base
+and includes unpublished commits, staged changes and working-tree edits.
+
+When the PR has commits your checkout lacks, tuicr fetches them on open and on
+`:e`:
+
+- If your branch is only behind, tuicr fast-forwards it. Uncommitted edits stay.
+  If the new commits would overwrite one, the branch is left alone.
+- If your branch diverged (a rebase, an amend, or a force push), or another
+  branch is checked out, tuicr changes nothing and reviews your checkout.
+
+The status line says which of the two happened, and how many commits you lack.
+tuicr never rebases, creates merge commits or switches branches for you.
 
 - Press `e` to edit the checkout. Use `:e` after an agent edits files, creates
   commits or pushes them. The review moves onto the new commits. All your

@@ -33,8 +33,16 @@ ordinary local reload, with `refresh_revision_range` re-resolving the
 Landing it (`finish_local_pr_refresh`, only in Normal mode) updates the PR
 details and the range, and refetches the discussions. A moved PR head is never
 a new session here. Opening on a range with no session continues the branch's
-latest combined session (`App::load_or_create_local_pr_session`). `local_pr_threads` holds the original anchors so repeated
-reloads always map from the published head.
+latest combined session (`App::load_or_create_local_pr_session`).
+`local_pr_threads` holds the original anchors so repeated reloads always map
+from the published head.
+`forge::checkout_sync` brings in a missing published head, on open and on `:e`:
+it fetches into `FETCH_HEAD` only (`ForgeKind::pull_request_head_ref`, else the
+head branch), then fast-forwards when HEAD is an ancestor and the PR's own
+branch is checked out. Otherwise the checkout stays as it is and
+`CheckoutSync::notice` says why. It runs before `resolve_diff_base_sha`, which
+can then answer from git. A diverged checkout rebased onto a newer base starts
+at its merge base with the tracking ref of the base branch.
 Keep submit, draft mutations and remote reloads gated on `DiffSource::PullRequest`.
 
 ### Gotchas (forge and PR mode)

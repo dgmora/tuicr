@@ -1048,7 +1048,7 @@ impl App {
         output_to_stdout: bool,
         options: AppStartupOptions<'_>,
     ) -> Result<Self> {
-        let crate::forge::LocalPrContext { info, range } = context;
+        let crate::forge::LocalPrContext { info, range, sync } = context;
         let forge_backend_options = options.forge_backend_options;
         let mut app = Self::new_checkout(
             vcs,
@@ -1067,6 +1067,7 @@ impl App {
         app.forge_backend_options = forge_backend_options;
         app.pr_info = Some(info);
         app.rebuild_annotations();
+        app.show_checkout_sync(&sync);
         Ok(app)
     }
 

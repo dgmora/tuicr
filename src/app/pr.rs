@@ -18,7 +18,9 @@ impl App {
     }
 
     pub(in crate::app) fn remap_local_pr_threads(&mut self) {
-        let (Some(original), Some(info)) = (&self.local_pr_threads, &self.pr_info) else {
+        let (Some(original), Some(info), Some(review)) =
+            (&self.local_pr_threads, &self.pr_info, &self.revision_review)
+        else {
             return;
         };
         // A commit subset can have different old and new sides. Restore
@@ -29,12 +31,17 @@ impl App {
             return;
         }
         self.forge_review_threads.clone_from(original);
-        crate::forge::remap_threads(
-            &self.vcs_info.root_path,
-            &info.details.head_sha,
-            &self.diff_files,
-            &mut self.forge_review_threads,
-        );
+        if original.is_empty() {
+            return;
+        }
+        let base = match &review.range.diff_target {
+            RevisionDiffTarget::Explicit {
+                base: Some(base), ..
+            } => base,
+            _ => &info.details.base_sha,
+        };
+        crate::forge::CheckoutLines::new(&self.vcs_info.root_path, &info.details, base)
+            .remap_threads(&self.diff_files, &mut self.forge_review_threads);
     }
 
     pub fn pr_reload_started_at(&self) -> Option<Instant> {
@@ -42,6 +49,18 @@ impl App {
             .as_ref()
             .map(|reload| reload.started_at)
             .or_else(|| self.local_pr_refresh.as_ref().map(|r| r.started_at))
+    }
+
+    pub(in crate::app) fn show_checkout_sync(&mut self, sync: &crate::forge::CheckoutSync) {
+        use crate::forge::CheckoutSync;
+
+        let Some(notice) = sync.notice() else {
+            return;
+        };
+        match sync {
+            CheckoutSync::FastForwarded { .. } => self.set_message(notice),
+            _ => self.set_warning(notice),
+        }
     }
 
     /// The forge half of `:e` on a local PR review: the diff itself comes from
@@ -126,6 +145,7 @@ impl App {
         }
         self.diff_state.cursor_line = self.diff_state.cursor_line.min(self.max_cursor_line());
         self.ensure_cursor_visible();
+        self.show_checkout_sync(&context.sync);
         self.spawn_pr_threads_fetch(&details, Some(self.vcs_info.root_path.clone()));
     }
 
