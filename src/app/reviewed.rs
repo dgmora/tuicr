@@ -559,26 +559,11 @@ impl App {
             return false;
         }
         let file_idx = self.diff_state.current_file_idx;
-        let Some((path, content_hash)) = self
-            .diff_files
-            .get(file_idx)
-            .map(|file| (file.display_path().clone(), file.content_hash))
-        else {
+        if file_idx >= self.diff_files.len() {
             return false;
-        };
-        let currently_collapsed = self.should_collapse_file(file_idx);
-        // An explicit `Space` replaces a summary or comment reveal, which
-        // would otherwise outrank the override and swallow the keypress.
-        if self.revealed_reviewed_file.as_ref() == Some(&path) {
-            self.revealed_reviewed_file = None;
         }
-        self.collapse_override.insert(
-            path,
-            CollapseOverride {
-                collapsed: !currently_collapsed,
-                content_hash,
-            },
-        );
+        let currently_collapsed = self.should_collapse_file(file_idx);
+        self.set_file_collapsed(file_idx, !currently_collapsed);
         self.rebuild_annotations();
         self.diff_state.cursor_line = self.calculate_file_scroll_offset(file_idx);
         self.ensure_cursor_visible();
@@ -588,6 +573,28 @@ impl App {
             "File collapsed"
         });
         true
+    }
+
+    /// Open or shut a file's diff body, whatever its reviewed or generated
+    /// status. The caller rebuilds annotations.
+    fn set_file_collapsed(&mut self, file_idx: usize, collapsed: bool) {
+        let Some(file) = self.diff_files.get(file_idx) else {
+            return;
+        };
+        let path = file.display_path().clone();
+        let content_hash = file.content_hash;
+        // An explicit choice replaces a summary or comment reveal, which
+        // would otherwise outrank the override.
+        if self.revealed_reviewed_file.as_ref() == Some(&path) {
+            self.revealed_reviewed_file = None;
+        }
+        self.collapse_override.insert(
+            path,
+            CollapseOverride {
+                collapsed,
+                content_hash,
+            },
+        );
     }
 
     /// Local comments plus visible remote threads on a file whose body is
