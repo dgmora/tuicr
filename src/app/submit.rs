@@ -571,18 +571,13 @@ impl App {
     /// Used to keep submit messaging accurate across GitHub, GitLab, Bitbucket,
     /// and Azure DevOps.
     pub fn forge_display_name(&self) -> &'static str {
-        match &self.diff_source {
-            DiffSource::PullRequest(pr) => pr.key.repository.kind.display_name(),
-            _ => "forge",
-        }
+        self.forge_kind()
+            .map_or("forge", |kind| kind.display_name())
     }
 
     /// Return the forge backing the active PR/MR diff, when reviewing one.
     pub fn forge_kind(&self) -> Option<crate::forge::traits::ForgeKind> {
-        match &self.diff_source {
-            DiffSource::PullRequest(pr) => Some(pr.key.repository.kind),
-            _ => self.local_pr().map(|pr| pr.repository.kind),
-        }
+        self.reviewed_pr().map(|pr| pr.key.repository.kind)
     }
 
     /// Apply the create-review result on the main thread. On success: flip
@@ -615,10 +610,10 @@ impl App {
         let forge_name = self.forge_display_name();
         let message = match in_flight.event {
             SubmitEvent::Draft => {
-                let pr_url = match &self.diff_source {
-                    DiffSource::PullRequest(pr) => pr.url.clone(),
-                    _ => String::new(),
-                };
+                let pr_url = self
+                    .reviewed_pr()
+                    .map(|pr| pr.url.clone())
+                    .unwrap_or_default();
                 if pr_url.is_empty() {
                     format!(
                         "Pushed pending {forge_name} review #{}: {} inline, {} moved to summary",

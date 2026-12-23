@@ -1,9 +1,20 @@
 use super::*;
+use std::borrow::Cow;
 
 impl App {
     pub(crate) fn local_pr(&self) -> Option<&crate::forge::traits::PullRequestDetails> {
         self.local_pr_threads.as_ref()?;
         Some(&self.pr_info.as_ref()?.details)
+    }
+
+    /// The PR under review: the open one, or the one behind a local review.
+    pub(in crate::app) fn reviewed_pr(&self) -> Option<Cow<'_, PullRequestDiffSource>> {
+        match &self.diff_source {
+            DiffSource::PullRequest(pr) => Some(Cow::Borrowed(pr.as_ref())),
+            _ => self
+                .local_pr()
+                .map(|pr| Cow::Owned(PullRequestDiffSource::from_details(pr))),
+        }
     }
 
     pub(in crate::app) fn clear_local_pr(&mut self) {
