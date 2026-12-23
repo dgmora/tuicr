@@ -201,9 +201,19 @@ pub enum UnmappableReason {
     /// The comment is on a commit message, which is not a file of the PR
     /// diff. tuicr posts no inline comments there.
     CommitMessage,
+    /// The commented code is only in the local checkout. The comment stays a
+    /// draft until the code is pushed.
+    Unpublished,
 }
 
 impl UnmappableReason {
+    pub fn default_action(&self) -> ResolverAction {
+        match self {
+            UnmappableReason::Unpublished => ResolverAction::Omit,
+            _ => ResolverAction::MoveToSummary,
+        }
+    }
+
     pub fn human_label(&self) -> &'static str {
         match self {
             UnmappableReason::MixedSideRange => "range spans both diff sides",
@@ -212,6 +222,7 @@ impl UnmappableReason {
             UnmappableReason::TooLargeFile => "file too large",
             UnmappableReason::LineNotInDiff => "line not in current diff",
             UnmappableReason::CommitMessage => "commit message comments are not posted inline",
+            UnmappableReason::Unpublished => "push the code to post this comment",
         }
     }
 }

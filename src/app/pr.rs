@@ -28,10 +28,24 @@ impl App {
         }
     }
 
+    /// Call whenever the whole local diff is loaded, so that anchors are
+    /// mapped against the files on screen and not against later edits.
+    pub(in crate::app) fn locate_local_pr_lines(&mut self) {
+        let (Some(pr), Some(review)) = (self.local_pr(), &self.revision_review) else {
+            return;
+        };
+        let base = match &review.range.diff_target {
+            RevisionDiffTarget::Explicit {
+                base: Some(base), ..
+            } => base,
+            _ => &pr.base_sha,
+        };
+        self.local_pr_lines = crate::forge::CheckoutLines::new(&self.vcs_info.root_path, pr, base);
+        self.remap_local_pr_threads();
+    }
+
     pub(in crate::app) fn remap_local_pr_threads(&mut self) {
-        let (Some(original), Some(info), Some(review)) =
-            (&self.local_pr_threads, &self.pr_info, &self.revision_review)
-        else {
+        let Some(original) = &self.local_pr_threads else {
             return;
         };
         // A commit subset can have different old and new sides. Restore
@@ -42,16 +56,7 @@ impl App {
             return;
         }
         self.forge_review_threads.clone_from(original);
-        if original.is_empty() {
-            return;
-        }
-        let base = match &review.range.diff_target {
-            RevisionDiffTarget::Explicit {
-                base: Some(base), ..
-            } => base,
-            _ => &info.details.base_sha,
-        };
-        crate::forge::CheckoutLines::new(&self.vcs_info.root_path, &info.details, base)
+        self.local_pr_lines
             .remap_threads(&self.diff_files, &mut self.forge_review_threads);
     }
 
@@ -143,12 +148,21 @@ impl App {
         let on_overview = self.diff_state.cursor_line < self.review_comments_render_height();
         let anchor = self.capture_pr_cursor_anchor().filter(|_| !on_overview);
         let details = context.info.details.clone();
+        let republished = self
+            .local_pr()
+            .is_none_or(|old| old.head_sha != details.head_sha || old.base_sha != details.base_sha);
         self.pr_info = Some(context.info);
         if let Some(review) = &mut self.revision_review {
             review.spec = Some(context.range);
         }
-        if let Err(e) = self.refresh_revision_range() {
-            self.set_error(format!("Reload failed: {e}"));
+        match self.refresh_revision_range() {
+            Ok(RevisionRefresh::Reloaded { .. }) => {}
+            Ok(_) if republished => {
+                let _ = self.reload_diff_files();
+                self.locate_local_pr_lines();
+            }
+            Ok(_) => {}
+            Err(e) => self.set_error(format!("Reload failed: {e}")),
         }
         self.rebuild_annotations();
         if let Some(anchor) = anchor {
@@ -1569,7 +1583,7 @@ impl App {
                         }
                     }
                 }
-                if !had_error && self.local_pr_threads.is_none() {
+                if !had_error {
                     self.prune_locked_comments();
                     let _ = self.save_current_session_merging_external();
                 }
@@ -1647,14 +1661,19 @@ impl App {
     /// from `:e` so users can pull the latest discussions without
     /// reopening the PR. No-op outside PR mode.
     pub fn refetch_pr_threads(&mut self) {
-        let local_checkout = self
-            .forge_backend
+        let details = self.open_pr_details().or_else(|| self.local_pr().cloned());
+        if let Some(details) = details {
+            self.spawn_pr_threads_fetch(&details, self.pr_checkout_path());
+        }
+    }
+
+    pub(in crate::app) fn pr_checkout_path(&self) -> Option<PathBuf> {
+        if self.local_pr().is_some() {
+            return Some(self.vcs_info.root_path.clone());
+        }
+        self.forge_backend
             .as_deref()
-            .and_then(|b| b.local_checkout_path());
-        let Some(details) = self.open_pr_details() else {
-            return;
-        };
-        self.spawn_pr_threads_fetch(&details, local_checkout);
+            .and_then(|b| b.local_checkout_path())
     }
 
     /// The open PR's details as far as a backend call needs them, rebuilt from

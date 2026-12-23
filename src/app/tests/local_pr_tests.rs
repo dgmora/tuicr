@@ -1,5 +1,6 @@
 use super::super::*;
 use crate::forge::local_git::test_support::{git, init_repo};
+use crate::forge::submit::{ResolverAction, SubmitEvent};
 use crate::forge::traits::{ForgeRepository, PullRequestDetails, PullRequestInfo};
 use crate::forge::{LocalPrContext, local_pr_context};
 use crate::persistence::storage::load_session;
@@ -258,4 +259,231 @@ fn should_open_a_fresh_review_on_new_commits_of_a_detached_checkout() {
     checkout.commit("changed.txt", "base\npublished\nlocal\n");
 
     assert_eq!(checkout.open().session.comment_count(), 0);
+}
+
+/// Lines of `changed.txt`: 1 base, 2 unpublished, 3 published, 4 unsaved.
+fn open_with_unpublished_lines() -> (Checkout, App) {
+    let checkout = Checkout::new();
+    checkout.commit("changed.txt", "base\nunpublished\npublished\n");
+    checkout.write("changed.txt", "base\nunpublished\npublished\nunsaved\n");
+    checkout.write("untracked.txt", "new\n");
+    let app = checkout.open();
+    (checkout, app)
+}
+
+fn add_note(app: &mut App, path: &str, line: u32, comment: Comment) {
+    app.session
+        .get_file_mut(&PathBuf::from(path))
+        .unwrap()
+        .add_line_comment(line, comment);
+}
+
+fn new_side(content: &str) -> Comment {
+    Comment::new(
+        content.to_string(),
+        CommentType::from_id("note"),
+        Some(LineSide::New),
+    )
+}
+
+fn new_range(content: &str, start: u32, end: u32) -> Comment {
+    let mut comment = new_side(content);
+    comment.line_range = Some(LineRange::new(start, end));
+    comment
+}
+
+fn placed(app: &App) -> Vec<(&str, u32)> {
+    let state = app.submit_state.as_ref().unwrap();
+    state
+        .mappable
+        .iter()
+        .map(|c| (c.path.to_str().unwrap(), c.line))
+        .collect()
+}
+
+fn held_back(app: &App) -> Vec<&str> {
+    let state = app.submit_state.as_ref().unwrap();
+    assert!(
+        state
+            .unmappable
+            .iter()
+            .all(|item| { item.reason == crate::forge::submit::UnmappableReason::Unpublished })
+    );
+    state
+        .unmappable
+        .iter()
+        .map(|item| item.comment.content.as_str())
+        .collect()
+}
+
+#[test]
+fn should_submit_comments_at_their_published_lines_and_hold_back_the_rest() {
+    let _reviews = TestReviewsDir::new();
+    let (checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 2, new_side("unpublished"));
+    add_note(&mut app, "changed.txt", 3, new_side("published"));
+    add_note(&mut app, "changed.txt", 3, new_range("range", 1, 3));
+    add_note(&mut app, "changed.txt", 4, new_side("unsaved"));
+    add_note(&mut app, "untracked.txt", 1, new_side("untracked"));
+
+    app.start_submit(SubmitEvent::Comment);
+
+    assert_eq!(placed(&app), [("changed.txt", 2)]);
+    assert_eq!(
+        held_back(&app),
+        ["unpublished", "range", "unsaved", "untracked"]
+    );
+    let state = app.submit_state.as_ref().unwrap();
+    assert_eq!(state.commit_id, checkout.details.head_sha);
+
+    app.submit_resolver_toggle();
+    let state = app.submit_state.as_ref().unwrap();
+    assert!(
+        state
+            .resolver_choices
+            .iter()
+            .all(|choice| *choice == ResolverAction::Omit)
+    );
+}
+
+#[test]
+fn should_place_a_comment_on_a_commit_by_the_lines_of_that_commit() {
+    let _reviews = TestReviewsDir::new();
+    let (checkout, mut app) = open_with_unpublished_lines();
+    let mut comment = new_side("on the published commit");
+    comment.commit_id = Some(checkout.details.head_sha.clone());
+    add_note(&mut app, "changed.txt", 2, comment);
+
+    app.start_submit(SubmitEvent::Comment);
+
+    assert_eq!(placed(&app), [("changed.txt", 2)]);
+}
+
+#[test]
+fn should_place_comments_by_the_diff_on_screen_when_files_changed_since() {
+    let _reviews = TestReviewsDir::new();
+    let (checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 3, new_side("published"));
+    checkout.write("changed.txt", "base\npublished\n");
+
+    app.start_submit(SubmitEvent::Comment);
+
+    assert_eq!(placed(&app), [("changed.txt", 2)]);
+}
+
+#[test]
+fn should_place_comments_that_were_pushed_since_the_review_opened() {
+    let _reviews = TestReviewsDir::new();
+    let (mut checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 2, new_side("now published"));
+    checkout.details.head_sha = checkout.git(&["rev-parse", "HEAD"]);
+
+    app.finish_local_pr_refresh(checkout.context());
+    app.start_submit(SubmitEvent::Comment);
+
+    assert_eq!(placed(&app), [("changed.txt", 2)]);
+}
+
+#[test]
+fn should_not_submit_when_every_comment_is_on_unpublished_lines() {
+    let _reviews = TestReviewsDir::new();
+    let (_checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 4, new_side("unsaved"));
+
+    app.start_submit(SubmitEvent::Comment);
+
+    assert!(app.submit_state.is_none());
+    let message = app.message.as_ref().unwrap();
+    assert!(message.content.contains("unpublished lines"));
+}
+
+#[test]
+fn should_not_submit_a_subset_of_the_commits() {
+    let _reviews = TestReviewsDir::new();
+    let (_checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 3, new_side("published"));
+    app.commit_selection_range = Some((1, 1));
+
+    app.start_submit(SubmitEvent::Approve);
+
+    assert!(app.submit_state.is_none());
+}
+
+fn submitted(app: &mut App) -> std::sync::mpsc::Sender<PrSubmitEvent> {
+    app.save_current_session_merging_external().unwrap();
+    app.start_submit(SubmitEvent::Comment);
+    let state = app.submit_state.take().unwrap();
+    let pr = app.local_pr().unwrap().clone();
+    app.pr_submit_state = Some(SubmitInFlightState {
+        event: state.event,
+        mappable: state.mappable,
+        summary_comment_ids: Vec::new(),
+        review_comment_ids: Vec::new(),
+        moved_to_summary_count: 0,
+        head_sha_snapshot: state.commit_id,
+        pr_head_sha: pr.head_sha,
+        repository: pr.repository,
+        pr_number: pr.number,
+        local_session: app.session_path.clone(),
+        started_at: Instant::now(),
+    });
+    app.input_mode = InputMode::Normal;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.pr_submit_rx = Some(rx);
+    tx
+}
+
+fn posted(app: &App) -> PrSubmitEvent {
+    let pr = &app.local_pr().unwrap();
+    PrSubmitEvent::Done {
+        repository: pr.repository.clone(),
+        pr_number: pr.number,
+        head_sha: pr.head_sha.clone(),
+        result: Ok(crate::forge::traits::GhCreateReviewResponse {
+            id: 7,
+            html_url: String::new(),
+            state: "COMMENTED".to_string(),
+        }),
+        partial: Default::default(),
+    }
+}
+
+fn locked_comments(session: &ReviewSession) -> usize {
+    session.files[Path::new("changed.txt")]
+        .line_comments
+        .values()
+        .flatten()
+        .filter(|comment| comment.is_locked())
+        .count()
+}
+
+#[test]
+fn should_lock_submitted_comments_when_the_review_moved_to_new_commits_meanwhile() {
+    let _reviews = TestReviewsDir::new();
+    let (checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 3, new_side("published"));
+    let tx = submitted(&mut app);
+    checkout.commit("later.txt", "later\n");
+    app.refresh_revision_range().unwrap();
+
+    tx.send(posted(&app)).unwrap();
+    app.poll_pr_submit_events();
+
+    assert_eq!(locked_comments(&app.session), 1);
+}
+
+#[test]
+fn should_lock_submitted_comments_in_the_local_session_after_leaving_the_review() {
+    let _reviews = TestReviewsDir::new();
+    let (_checkout, mut app) = open_with_unpublished_lines();
+    add_note(&mut app, "changed.txt", 3, new_side("published"));
+    let tx = submitted(&mut app);
+    let path = app.session_path.clone().unwrap();
+    tx.send(posted(&app)).unwrap();
+    app.load_working_tree_selection().unwrap();
+    assert!(app.local_pr().is_none());
+
+    app.poll_pr_submit_events();
+
+    assert_eq!(locked_comments(&load_session(&path).unwrap()), 1);
 }

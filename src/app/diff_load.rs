@@ -643,6 +643,7 @@ impl App {
         self.review_commits = review_commits;
         self.commit_diff_cache.clear();
         self.saved_inline_selection = None;
+        self.locate_local_pr_lines();
 
         // `initial_commit_selection = oldest` opens scoped to a single commit; narrow
         // the loaded diff to it. Otherwise finalize the full-range diff.
@@ -650,7 +651,6 @@ impl App {
         {
             self.reload_inline_selection()?;
         } else {
-            self.remap_local_pr_threads();
             self.insert_commit_message_if_single();
             self.sort_files_by_directory(true);
             self.expand_all_dirs();
@@ -889,6 +889,11 @@ impl App {
         refreshed.diff_source = session_source;
         refreshed.updated_at = Utc::now();
         self.persist_refreshed_session(&refreshed, &diff_files)?;
+        if let Some(submit) = &mut self.pr_submit_state
+            && submit.local_session.is_some()
+        {
+            submit.local_session = self.session_path.clone();
+        }
 
         self.revision_review = Some(new_review);
         self.diff_source = source;
@@ -1267,7 +1272,12 @@ impl App {
         }
 
         self.diff_files = diff_files;
-        self.remap_local_pr_threads();
+        if Self::is_strict_commit_selection(self.commit_selection_range, self.review_commits.len())
+        {
+            self.remap_local_pr_threads();
+        } else {
+            self.locate_local_pr_lines();
+        }
         self.clear_expanded_gaps();
         self.insert_commit_message_if_single();
 

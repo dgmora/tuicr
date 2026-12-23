@@ -657,6 +657,7 @@ impl App {
             current_pr_head: None,
             pr_info: None,
             local_pr_threads: None,
+            local_pr_lines: Default::default(),
             local_pr_refresh: None,
             pr_info_rows_cache: std::cell::RefCell::new(None),
             forge_backend_options: ForgeBackendOptions::default(),
@@ -1066,6 +1067,7 @@ impl App {
         app.local_pr_threads = Some(Vec::new());
         app.forge_backend_options = forge_backend_options;
         app.pr_info = Some(info);
+        app.locate_local_pr_lines();
         app.rebuild_annotations();
         app.show_checkout_sync(&sync);
         Ok(app)

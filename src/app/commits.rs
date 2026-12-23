@@ -1217,6 +1217,7 @@ impl App {
         // unstaged rows can change externally without altering the row list.
         let cacheable = matches!(fetch_source, DiffSource::CommitRange(_));
 
+        let mut fetched_everything = false;
         // Each branch decides only where the files come from. The install runs
         // once, below, so no branch can forget a step of it. Session
         // registration went missing that way.
@@ -1247,6 +1248,7 @@ impl App {
                 if cacheable {
                     self.commit_diff_cache.insert((start, end), fetched.clone());
                 }
+                fetched_everything = start == 0 && end + 1 == self.review_commits.len();
                 fetched
             }
         };
@@ -1258,7 +1260,11 @@ impl App {
             self.theme.syntax_highlighter(),
         )?;
 
-        self.remap_local_pr_threads();
+        if fetched_everything {
+            self.locate_local_pr_lines();
+        } else {
+            self.remap_local_pr_threads();
+        }
 
         // Register the files in the session. `r`, `R` and the comment path all
         // look a file up here, so a file reachable only through a narrowed

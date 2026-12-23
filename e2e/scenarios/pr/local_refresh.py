@@ -55,6 +55,4 @@ def main(s: Scenario) -> None:
         (fixtures / "threads.json").read_text().replace("please reword", "latest feedback")
     )
     tui.cmd("e").wait_for("Metadata only").wait_for("latest feedback").expect("Files · 1/2")
-    tui.cmd("submit approve").wait_for("remote PR")
-    assert not tui.posts()
     tui.quit()

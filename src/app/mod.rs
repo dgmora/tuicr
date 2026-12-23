@@ -1037,6 +1037,9 @@ pub struct SubmitInFlightState {
     /// result still applies to the same PR session.
     pub repository: crate::forge::traits::ForgeRepository,
     pub pr_number: u64,
+    /// Session file of the `--local` review the submit started from. `None`
+    /// in PR mode, whose session is found by PR head.
+    pub local_session: Option<PathBuf>,
     pub started_at: Instant,
 }
 
@@ -1487,6 +1490,9 @@ pub struct App {
     pub pr_info: Option<crate::forge::traits::PullRequestInfo>,
     /// Original forge anchors for a local PR review. Never remap an already mapped line.
     local_pr_threads: Option<Vec<crate::forge::remote_comments::RemoteReviewThread>>,
+    /// Where the published lines are in the checkout as it was when the diff
+    /// on screen was loaded.
+    local_pr_lines: crate::forge::CheckoutLines,
     local_pr_refresh: Option<LocalPrRefresh>,
     /// Built PR-info panel rows, reused until the width, PR metadata or theme
     /// changes (see `ui::pr_info_panel::pr_info_display_lines`).

@@ -216,7 +216,7 @@ struct PrCommand {
     /// for the current branch.
     target: Option<String>,
 
-    /// Review the checkout, including unpublished changes, with read-only PR context.
+    /// Review the checkout, including unpublished changes, with the PR's details and discussions.
     #[arg(long)]
     local: bool,
 

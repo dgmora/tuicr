@@ -18,7 +18,7 @@ mod local_review;
 pub(crate) use checkout_sync::CheckoutSync;
 #[cfg(test)]
 pub(crate) use local_review::local_pr_context;
-pub(crate) use local_review::{CheckoutLines, LocalPrContext, fetch_local_pr};
+pub(crate) use local_review::{CheckoutLines, LocalPrContext, PublishedDiff, fetch_local_pr};
 pub mod pr_open;
 pub mod remote_comments;
 pub mod remote_url;

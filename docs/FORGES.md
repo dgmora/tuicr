@@ -27,7 +27,7 @@ Everything under `src/forge/`. Backends shell out to `gh` (GitHub), `glab` (GitL
 
 **Local PR review** (`pr --local`) uses the combined local revision and working-tree
 source, so its session, editor, diff watch and reload are the local ones. Only
-the PR panel and read-only discussions come from the forge. `:e` runs the
+the PR panel and the discussions come from the forge. `:e` runs the
 ordinary local reload, with `refresh_revision_range` re-resolving the
 `<merge base>..HEAD` range, then `spawn_local_pr_refresh` refetches the PR.
 Landing it (`finish_local_pr_refresh`, only in Normal mode) updates the PR
@@ -43,7 +43,15 @@ branch is checked out. Otherwise the checkout stays as it is and
 `CheckoutSync::notice` says why. It runs before `resolve_diff_base_sha`, which
 can then answer from git. A diverged checkout rebased onto a newer base starts
 at its merge base with the tracking ref of the base branch.
-Keep submit, draft mutations and remote reloads gated on `DiffSource::PullRequest`.
+`App::local_pr_lines` maps published lines to the checkout. It is computed when
+the whole diff is loaded, never later, so anchors match the files on screen.
+Submit maps the other way (`forge::PublishedDiff`): comments go through the
+published diff to `map_comment`, a commit-scoped comment by the lines of its
+commit, and code that is not in the published head is
+`UnmappableReason::Unpublished`, which can only stay a draft. The receipt goes to
+`SubmitInFlightState::local_session`, not to the PR session of the same head.
+Read the PR under review with `App::reviewed_pr`. Remote draft deletion,
+`:ready`/`:draft` and remote reloads stay gated on `DiffSource::PullRequest`.
 
 ### Gotchas (forge and PR mode)
 

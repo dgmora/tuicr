@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Related to #432 and #553. Review unpublished work with PR context, without posting local coordinates.
+# Related to #432 and #553. Review unpublished work with the PR details and discussions next to it.
 from e2e import Scenario, repos, scenario, wait_file
 
 
@@ -28,8 +28,6 @@ def main(s: Scenario) -> None:
     tui.keys("e")
     assert wait_file(s.dir / "editor.path").read_text().strip() == str((repo / "A.txt").resolve())
     tui.keys("r").wait_for("Files · 1/2")
-    tui.cmd("submit approve").wait_for("remote PR")
-    assert not tui.posts()
     repos.write(readme, "# demo\nlocal commit\nreplacement line\n")
     tui.cmd("e").wait_for("replacement line").wait_gone("remote open thread").expect("Files · 1/2")
     tui.cmd("comments all").wait_for("remote open thread").expect("outdated")

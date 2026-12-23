@@ -63,9 +63,13 @@ tuicr never rebases, creates merge commits or switches branches for you.
   subset of commits hides inline discussions until you select the full range.
 - Reopening after new commits continues the latest local review of the branch.
   On a detached `HEAD`, only a review of the same commits is resumed.
-- Local marks and drafts use the corresponding `-r … -w` session. They stay
-  separate from remote review drafts. After pushing, reopen with `tuicr pr 125`
-  to review the published revision and submit.
+- `:submit` posts the comments whose code is already on the PR, at the lines it
+  has there. Comments on unpublished commits, uncommitted edits or untracked
+  files are listed as "Not published yet" and stay drafts. Push, press `:e` and
+  submit again to post them. Select all commits before submitting.
+- Marks and drafts live in the corresponding `-r … -w` session, separate from
+  the ones of `tuicr pr 125`. To delete a pending comment on GitHub, or to use
+  `:ready` and `:draft`, open the PR without `--local`.
 
 ## Submit a review
 
