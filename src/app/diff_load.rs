@@ -409,6 +409,33 @@ impl App {
         )
     }
 
+    /// Pane rows of a combined `-r … -w` review of `commit_ids` (oldest first),
+    /// newest first, with the working-tree rows the status calls for on top.
+    pub(in crate::app) fn combined_commit_rows(
+        vcs: &dyn VcsBackend,
+        repo_root: &Path,
+        commit_ids: &[String],
+        highlighter: &SyntaxHighlighter,
+        path_filter: Option<&str>,
+    ) -> Result<(VcsChangeStatus, Vec<CommitInfo>)> {
+        let commits = crate::profile::time_with(
+            "startup.selected_commit_info",
+            || vcs.get_commits_info(commit_ids),
+            profile_commit_result,
+        )?;
+        let status = Self::get_change_status_with_ignore(vcs, repo_root, highlighter, path_filter)?;
+        let shown = Self::worktree_row_status(vcs.working_copy_model(), status);
+        let mut rows = Vec::new();
+        if shown.staged {
+            rows.push(Self::staged_commit_entry());
+        }
+        if shown.unstaged {
+            rows.push(Self::unstaged_commit_entry());
+        }
+        rows.extend(commits.into_iter().rev());
+        Ok((status, rows))
+    }
+
     /// Refine `assumed_status` by checking each side actually has at least one
     /// non-ignored, non-filtered path. Tries the cheap path probe first; falls
     /// back to parsing the full diff for backends that don't implement it.

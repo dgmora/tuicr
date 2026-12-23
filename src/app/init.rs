@@ -287,30 +287,13 @@ impl App {
                     &vcs_info,
                     &commit_ids,
                 );
-                let review_commits: Vec<CommitInfo> = crate::profile::time_with(
-                    "startup.selected_commit_info",
-                    || vcs.get_commits_info(&commit_ids),
-                    profile_commit_result,
-                )?
-                .into_iter()
-                .rev()
-                .collect();
-                // Prepend the staged/unstaged entries `worktree_row_status` calls for
-                let worktree_status = Self::get_change_status_with_ignore(
+                let (worktree_status, all_commits) = Self::combined_commit_rows(
                     vcs.as_ref(),
                     &vcs_info.root_path,
+                    &commit_ids,
                     highlighter,
                     options.path_filter,
                 )?;
-                let rows = Self::worktree_row_status(vcs.working_copy_model(), worktree_status);
-                let mut all_commits = Vec::new();
-                if rows.staged {
-                    all_commits.push(Self::staged_commit_entry());
-                }
-                if rows.unstaged {
-                    all_commits.push(Self::unstaged_commit_entry());
-                }
-                all_commits.extend(review_commits);
 
                 let mut app = Self::build(
                     vcs,
