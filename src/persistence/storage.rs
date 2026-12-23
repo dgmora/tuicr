@@ -1325,6 +1325,17 @@ pub fn load_latest_session_for_revision_spec(
     diff_source: SessionDiffSource,
     revision_spec: &str,
 ) -> Result<Option<(PathBuf, ReviewSession)>> {
+    load_latest_local_session(repo_path, branch_name, diff_source, |session| {
+        session.revision_spec.as_deref() == Some(revision_spec)
+    })
+}
+
+fn load_latest_local_session(
+    repo_path: &Path,
+    branch_name: Option<&str>,
+    diff_source: SessionDiffSource,
+    matches: impl Fn(&ReviewSession) -> bool,
+) -> Result<Option<(PathBuf, ReviewSession)>> {
     let reviews_dir = get_reviews_dir()?;
     maybe_migrate(&reviews_dir)?;
 
@@ -1344,9 +1355,9 @@ pub fn load_latest_session_for_revision_spec(
         let Ok(session) = load_session(&full_path) else {
             continue;
         };
-        if session.revision_spec.as_deref() == Some(revision_spec)
-            && session.diff_source == diff_source
+        if session.diff_source == diff_source
             && session.branch_name.as_deref() == branch_name
+            && matches(&session)
         {
             return Ok(Some((full_path, session)));
         }
