@@ -340,6 +340,8 @@ fn handle_mode_independent_action(app: &mut App, invocation: &Invocation) -> boo
         Action::CenterCursor => app.center_cursor(),
         Action::CursorToTop => app.cursor_to_top(),
         Action::CursorToBottom => app.cursor_to_bottom(),
+        Action::ExpandAllFiles => app.expand_all_files(),
+        Action::CollapseAllFiles => app.collapse_all_files(),
         Action::GoToViewportTop => app.go_to_viewport_top(),
         Action::GoToViewportMiddle => app.go_to_viewport_middle(),
         Action::GoToViewportBottom => app.go_to_viewport_bottom(),

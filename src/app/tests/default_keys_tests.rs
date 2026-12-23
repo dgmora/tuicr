@@ -647,6 +647,19 @@ fn should_position_the_cursor_line_with_the_z_prefix() {
 }
 
 #[test]
+fn should_expand_and_collapse_all_files_with_the_z_prefix() {
+    let mut app = review();
+    app.toggle_reviewed_for_file_idx(0, false);
+    assert!(app.should_collapse_file(0));
+
+    press(&mut app, "zR");
+    assert!(!app.should_collapse_file(0));
+
+    press(&mut app, "zM");
+    assert!(app.should_collapse_file(0));
+}
+
+#[test]
 fn should_jump_to_the_viewport_edges_with_h_and_l() {
     let mut app = app_with(vec![file("a.rs", 60)]);
     app.diff_state.viewport_height = 20;

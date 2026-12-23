@@ -194,6 +194,8 @@ The title shows the selected comment's position and the total (`Comments · 17/3
 | `r` | Toggle file reviewed, saved at once (on the PR description: mark it reviewed and collapse it to one row) |
 | `R` | Toggle hunk reviewed, saved at once |
 | `Space` | Expand / collapse the file under the cursor, independent of reviewed/generated status (diff panel; no effect in single-file view) |
+| `zR` | Expand every collapsed file (no effect in single-file view) |
+| `zM` | Collapse reviewed and generated files again (no effect in single-file view) |
 | `c` | Add line comment (on a file or hunk header it asks you to move to a diff line; use `C` for a file comment) |
 | `C` | Add file comment |
 | `<leader>c` | Add review comment |
@@ -231,6 +233,9 @@ without changing its reviewed mark. Pressing `r` on the file, `:clear`, or a cha
 the file's diff drops that override, so new or freshly reviewed changes fall back to
 the default. A collapsed header shows how many comments its hidden body holds
 (`· 2 comments`); `c`/`C` on the header, a summary jump, or `--line` opens the file.
+`zR` opens every collapsed file on screen, so `/` can search all of them, and leaves
+reviewed marks alone. `zM` drops every expansion, folding reviewed and generated files
+again; files you collapsed with `Space` stay collapsed.
 `:set nogenerated` shows every generated file; see
 [Generated files](CONFIG.md#generated-files) for the config.
 

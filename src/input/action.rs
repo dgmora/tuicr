@@ -240,6 +240,10 @@ pub enum Action {
     SubmitReloadPr,
 
     ToggleExpand,
+    /// Open every collapsed file in the diff (`zR`).
+    ExpandAllFiles,
+    /// Fold reviewed and generated files again (`zM`).
+    CollapseAllFiles,
     ExpandAll,
     CollapseAll,
 
@@ -395,6 +399,8 @@ pub const ACTIONS: &[ActionSpec] = &[
     spec(A::ToggleExpand, "toggle-expand", Ignore, "Toggle directory or gap"),
     spec(A::ExpandAll, "expand-all", Ignore, "Expand all directories"),
     spec(A::CollapseAll, "collapse-all", Ignore, "Collapse all directories"),
+    spec(A::ExpandAllFiles, "expand-all-files", Ignore, "Expand all collapsed files"),
+    spec(A::CollapseAllFiles, "collapse-all-files", Ignore, "Collapse all reviewed and generated files"),
     spec(A::FileTreeFilterInclude, "filter-include", Ignore, "Include files matching a regex"),
     spec(A::FileTreeFilterExclude, "filter-exclude", Ignore, "Exclude files matching a regex"),
     spec(A::FileTreeClearInclude, "clear-include", Ignore, "Clear the include filter"),

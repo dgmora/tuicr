@@ -753,3 +753,132 @@ fn set_collapse_generated_clamps_cursor_and_scroll_offset() {
         app.diff_state.cursor_line
     );
 }
+
+/// `a.rs` reviewed, `api.pb.go` generated, `b.rs` shut with `Space`, `c.rs` open.
+fn folded_app(dir: &TempDir) -> App {
+    let mut app = collapsing_app(dir, &["a.rs", "api.pb.go", "b.rs", "c.rs"]);
+    app.diff_state.viewport_height = 10;
+    app.toggle_reviewed_for_file_idx(0, false);
+    app.jump_to_file(2);
+    assert!(app.toggle_file_collapse());
+    app
+}
+
+fn collapsed_files(app: &App) -> Vec<usize> {
+    (0..app.diff_files.len())
+        .filter(|&idx| app.should_collapse_file(idx))
+        .collect()
+}
+
+#[test]
+fn expand_all_opens_every_collapsed_file_and_keeps_reviewed_marks() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    assert_eq!(collapsed_files(&app), [0, 1, 2]);
+
+    app.expand_all_files();
+
+    assert!(collapsed_files(&app).is_empty());
+    assert!(app.session.is_diff_reviewed(&app.diff_files[0]));
+    assert_eq!(app.message.as_ref().unwrap().content, "Expanded 3 file(s)");
+}
+
+#[test]
+fn collapse_all_folds_reviewed_and_generated_files_again() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    app.expand_all_files();
+
+    app.collapse_all_files();
+
+    assert_eq!(collapsed_files(&app), [0, 1]);
+    assert_eq!(app.message.as_ref().unwrap().content, "Collapsed 2 file(s)");
+}
+
+#[test]
+fn collapse_all_keeps_files_shut_with_space() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+
+    app.collapse_all_files();
+
+    assert_eq!(collapsed_files(&app), [0, 1, 2]);
+    assert_eq!(
+        app.message.as_ref().unwrap().content,
+        "No files to collapse"
+    );
+}
+
+#[test]
+fn collapse_all_folds_a_file_revealed_by_a_jump() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    app.reveal_reviewed_file(0);
+    app.rebuild_annotations();
+
+    app.collapse_all_files();
+
+    assert_eq!(collapsed_files(&app), [0, 1, 2]);
+}
+
+#[test]
+fn expand_all_leaves_filtered_out_files_collapsed() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    app.begin_file_tree_prompt(FileTreePrompt::Exclude);
+    app.file_tree_prompt_insert_str("api");
+    app.commit_file_tree_prompt();
+
+    app.expand_all_files();
+
+    assert_eq!(collapsed_files(&app), [1]);
+}
+
+#[test]
+fn expanding_and_collapsing_all_keeps_the_cursor_on_its_line_and_screen_row() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    app.diff_state.cursor_line = app.calculate_file_scroll_offset(3) + 2;
+    app.diff_state.scroll_offset = app.diff_state.cursor_line - 3;
+    app.update_current_file_from_cursor();
+
+    for refold in [App::expand_all_files, App::collapse_all_files] {
+        refold(&mut app);
+
+        assert_eq!(app.diff_state.current_file_idx, 3);
+        assert_eq!(
+            app.diff_state.cursor_line,
+            app.calculate_file_scroll_offset(3) + 2
+        );
+        assert_eq!(app.diff_state.cursor_line - app.diff_state.scroll_offset, 3);
+    }
+}
+
+#[test]
+fn collapse_all_moves_the_cursor_to_the_header_of_a_file_it_shuts() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    app.expand_all_files();
+    app.diff_state.cursor_line = app.calculate_file_scroll_offset(1) + 2;
+    app.update_current_file_from_cursor();
+
+    app.collapse_all_files();
+
+    assert_eq!(app.diff_state.current_file_idx, 1);
+    assert_eq!(
+        app.diff_state.cursor_line,
+        app.calculate_file_scroll_offset(1)
+    );
+}
+
+#[test]
+fn expand_all_and_collapse_all_are_inert_in_single_file_view() {
+    let dir = repo();
+    let mut app = folded_app(&dir);
+    app.is_single_file_view = true;
+    app.expand_all_files();
+    app.collapse_all_files();
+    app.is_single_file_view = false;
+
+    assert_eq!(collapsed_files(&app), [0, 1, 2]);
+}

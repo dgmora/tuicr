@@ -313,6 +313,8 @@ such as `toggle-select` in lists and `comment-range` in visual selection.
 | `toggle-expand`           | Toggle directory or gap                                            |                                 |
 | `expand-all`              | Expand all directories                                             |                                 |
 | `collapse-all`            | Collapse all directories                                           |                                 |
+| `expand-all-files`        | Expand all collapsed files                                         |                                 |
+| `collapse-all-files`      | Collapse all reviewed and generated files                          |                                 |
 | `filter-include`          | Include files matching a regex                                     |                                 |
 | `filter-exclude`          | Exclude files matching a regex                                     |                                 |
 | `clear-include`           | Clear the include filter                                           |                                 |

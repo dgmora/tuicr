@@ -714,6 +714,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                keys(K::Diff, &[A::ExpandAllFiles, A::CollapseAllFiles]),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Expand all files / collapse reviewed and generated ones"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 keys(K::Diff, &[A::AddLineComment]),
                 Style::default().add_modifier(Modifier::BOLD),
             ),

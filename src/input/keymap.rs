@@ -170,6 +170,8 @@ pub const DEFAULT_BINDINGS: &[Binding] = &[
     B::new(K::Normal, "z<*-z>", A::CenterCursor),
     B::new(K::Normal, "z<*-t>", A::CursorToTop),
     B::new(K::Normal, "z<*-b>", A::CursorToBottom),
+    B::new(K::Normal, "z<*-R>", A::ExpandAllFiles),
+    B::new(K::Normal, "z<*-M>", A::CollapseAllFiles),
     // `H`/`L` jump within the diff viewport. `M` stays previous comment, so
     // the middle jump is left for `[keys.diff]` to bind.
     B::new(K::Diff, "<*-H>", A::GoToViewportTop),
@@ -1115,6 +1117,8 @@ mod tests {
     fn should_not_warn_about_an_any_modifier_default_bound_to_none() {
         let mut bindings = [
             Binding::new(K::Normal, "z", A::HalfPageDown),
+            Binding::new(K::Normal, "zM", A::None),
+            Binding::new(K::Normal, "zR", A::None),
             Binding::new(K::Normal, "zb", A::None),
             Binding::new(K::Normal, "zt", A::None),
             Binding::new(K::Normal, "zz", A::None),
@@ -1163,6 +1167,8 @@ mod tests {
         assert_eq!(
             warnings,
             [
+                "Warning: keys.normal 'z' replaces 'zM' (collapse-all-files); bind 'zM' = \"none\" to silence this",
+                "Warning: keys.normal 'z' replaces 'zR' (expand-all-files); bind 'zR' = \"none\" to silence this",
                 "Warning: keys.normal 'z' replaces 'zb' (cursor-to-bottom); bind 'zb' = \"none\" to silence this",
                 "Warning: keys.normal 'z' replaces 'zt' (cursor-to-top); bind 'zt' = \"none\" to silence this",
                 "Warning: keys.normal 'z' replaces 'zz' (center-cursor); bind 'zz' = \"none\" to silence this",

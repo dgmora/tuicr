@@ -47,6 +47,7 @@ Subsystem invariants, loaded on demand from `AGENTS.md`. Cross-cutting rules and
 
 **Generated files** (`src/vcs/git/attributes.rs`, re-exported as `vcs::detect_generated`; `src/app/generated.rs`): files `.gitattributes` marks `linguist-generated` or `gitlab-generated` collapse by default (`[generated] collapse`, `:set generated!`) but stay in the diff.
 - `App::should_collapse_file` is the single collapse predicate for annotations, both renderers and height math. Order: reveal (`revealed_reviewed_file`), then the `Space` override (`collapse_override`, keyed to the file's `content_hash`), then reviewed, then generated.
+- `zR` writes an expanded override for each collapsed file on screen; `zM` drops the expanded overrides and the reveal but keeps the collapsed ones.
 - Collapsed bodies emit no annotations, so `collapsed_file_comment_count` puts `· N comments` on the header instead.
 - Detection is memoized per attributes root (`generated_root`) and display path (`generated_probed`); changing roots, including to no matching checkout, clears both caches. Reload also clears them. `-attr` or `attr=false` on either attribute wins. Uses `Repository::open`, not `discover`, so an hg or non-colocated jj root never reads an enclosing repo's attributes. PR mode reads the local checkout's attributes, if any.
 

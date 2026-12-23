@@ -575,6 +575,83 @@ impl App {
         true
     }
 
+    /// Open every collapsed file on screen, leaving reviewed marks alone.
+    pub fn expand_all_files(&mut self) {
+        if self.is_single_file_view {
+            self.set_message("Files do not collapse in single-file view");
+            return;
+        }
+        let collapsed = self.collapsed_file_indices();
+        if collapsed.is_empty() {
+            self.set_message("No collapsed files");
+            return;
+        }
+        self.refold_keeping_cursor(|app| {
+            for &file_idx in &collapsed {
+                app.set_file_collapsed(file_idx, false);
+            }
+        });
+        self.set_message(format!("Expanded {} file(s)", collapsed.len()));
+    }
+
+    /// Fold reviewed and generated files again by dropping every manual
+    /// expansion. Files shut with `Space` stay shut.
+    pub fn collapse_all_files(&mut self) {
+        if self.is_single_file_view {
+            self.set_message("Files do not collapse in single-file view");
+            return;
+        }
+        let collapsed_before = self.collapsed_file_indices().len();
+        self.refold_keeping_cursor(|app| {
+            app.collapse_override.retain(|_, entry| entry.collapsed);
+            app.revealed_reviewed_file = None;
+        });
+        let collapsed = self.collapsed_file_indices().len() - collapsed_before;
+        self.set_message(if collapsed == 0 {
+            "No files to collapse".to_string()
+        } else {
+            format!("Collapsed {collapsed} file(s)")
+        });
+    }
+
+    fn collapsed_file_indices(&self) -> Vec<usize> {
+        self.filtered_file_indices()
+            .into_iter()
+            .filter(|&idx| self.should_collapse_file(idx))
+            .collect()
+    }
+
+    /// Change which files are collapsed while the cursor stays on its line and
+    /// its screen row, or moves to the header of its file if that one shuts.
+    fn refold_keeping_cursor(&mut self, refold: impl FnOnce(&mut Self)) {
+        let file_idx = self.diff_state.current_file_idx;
+        let in_overview = self.is_cursor_in_overview();
+        let screen_row = self
+            .diff_state
+            .cursor_line
+            .saturating_sub(self.diff_state.scroll_offset);
+        let line_in_file = self
+            .diff_state
+            .cursor_line
+            .saturating_sub(self.calculate_file_scroll_offset(file_idx));
+
+        refold(self);
+        self.rebuild_annotations();
+
+        if !in_overview && let Some(file) = self.diff_files.get(file_idx) {
+            let last_line = self.file_render_height(file_idx, file).saturating_sub(1);
+            self.diff_state.cursor_line =
+                self.calculate_file_scroll_offset(file_idx) + line_in_file.min(last_line);
+        }
+        self.diff_state.scroll_offset = self
+            .diff_state
+            .cursor_line
+            .saturating_sub(screen_row)
+            .min(self.max_scroll_offset());
+        self.ensure_cursor_visible();
+        self.update_current_file_from_cursor();
+    }
+
     /// Open or shut a file's diff body, whatever its reviewed or generated
     /// status. The caller rebuilds annotations.
     fn set_file_collapsed(&mut self, file_idx: usize, collapsed: bool) {
