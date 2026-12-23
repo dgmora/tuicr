@@ -11,7 +11,7 @@ use ratatui::{
 };
 
 use crate::app::{App, SUBMIT_PICKER_EVENTS};
-use crate::forge::submit::{ResolverAction, SubmitEvent, UnmappableItem};
+use crate::forge::submit::{ResolverAction, SubmitEvent, UnmappableItem, UnmappableReason};
 use crate::input::{Action, KeyContext};
 use crate::ui::status_bar::hint_list;
 use crate::ui::styles;
@@ -107,9 +107,10 @@ pub fn render_submit_resolver(frame: &mut Frame, app: &App) {
         .enumerate()
         .map(|(i, (item, action))| {
             let cursor = if i == state.resolver_cursor { ">" } else { " " };
-            let action_label = match action {
-                ResolverAction::MoveToSummary => "[x] Move to summary",
-                ResolverAction::Omit => "[ ] Omit             ",
+            let action_label = match (&item.reason, action) {
+                (UnmappableReason::Unpublished, _) => "Not published yet  ",
+                (_, ResolverAction::MoveToSummary) => "[x] Move to summary",
+                (_, ResolverAction::Omit) => "[ ] Omit             ",
             };
             let text = format!(
                 "{cursor} {action_label}  {row}",

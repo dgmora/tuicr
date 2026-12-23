@@ -925,6 +925,14 @@ pub enum PrReloadEvent {
     },
 }
 
+/// In-flight forge half of `:e` on a local PR review.
+struct LocalPrRefresh {
+    started_at: Instant,
+    /// `:e` was pressed again meanwhile, so this result may already be old.
+    repeat: bool,
+    rx: std::sync::mpsc::Receiver<std::result::Result<crate::forge::LocalPrContext, String>>,
+}
+
 /// In-flight commit-range re-fetch (PR mode). Drives a status-bar spinner
 /// and carries the cursor anchor we want to restore once the range diff
 /// lands.
@@ -1029,6 +1037,9 @@ pub struct SubmitInFlightState {
     /// result still applies to the same PR session.
     pub repository: crate::forge::traits::ForgeRepository,
     pub pr_number: u64,
+    /// Session file of the `--local` review the submit started from. `None`
+    /// in PR mode, whose session is found by PR head.
+    pub local_session: Option<PathBuf>,
     pub started_at: Instant,
 }
 
@@ -1477,6 +1488,12 @@ pub struct App {
     pub current_pr_head: Option<String>,
     /// Extended PR metadata rendered at the top of the diff view. Populated in PR mode.
     pub pr_info: Option<crate::forge::traits::PullRequestInfo>,
+    /// Original forge anchors for a local PR review. Never remap an already mapped line.
+    local_pr_threads: Option<Vec<crate::forge::remote_comments::RemoteReviewThread>>,
+    /// Where the published lines are in the checkout as it was when the diff
+    /// on screen was loaded.
+    local_pr_lines: crate::forge::CheckoutLines,
+    local_pr_refresh: Option<LocalPrRefresh>,
     /// Built PR-info panel rows, reused until the width, PR metadata or theme
     /// changes (see `ui::pr_info_panel::pr_info_display_lines`).
     pub(crate) pr_info_rows_cache:
@@ -2303,6 +2320,8 @@ pub struct AppStartupOptions<'a> {
     /// `tuicr pr` without a target: open the PR for the checkout's current
     /// branch. Mutually exclusive with `pr_target`.
     pub pr_current_branch: bool,
+    /// Attach PR context to a local working-tree review.
+    pub pr_local: bool,
     /// `--repo-url` or `--remote` override for PR operations, resolved into a
     /// `ForgeRepository`. When `Some`, the canonical resolver short-circuits
     /// the `gh api` parent lookup and uses this value directly.

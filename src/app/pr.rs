@@ -1,6 +1,179 @@
 use super::*;
+use std::borrow::Cow;
 
 impl App {
+    pub(crate) fn local_pr(&self) -> Option<&crate::forge::traits::PullRequestDetails> {
+        self.local_pr_threads.as_ref()?;
+        Some(&self.pr_info.as_ref()?.details)
+    }
+
+    /// The PR under review: the open one, or the one behind a local review.
+    pub(in crate::app) fn reviewed_pr(&self) -> Option<Cow<'_, PullRequestDiffSource>> {
+        match &self.diff_source {
+            DiffSource::PullRequest(pr) => Some(Cow::Borrowed(pr.as_ref())),
+            _ => self
+                .local_pr()
+                .map(|pr| Cow::Owned(PullRequestDiffSource::from_details(pr))),
+        }
+    }
+
+    pub(in crate::app) fn clear_local_pr(&mut self) {
+        if self.local_pr_threads.take().is_some() {
+            self.pr_info = None;
+            self.local_pr_refresh = None;
+            self.pr_threads_rx = None;
+            self.forge_review_threads_loading = false;
+            self.forge_review_threads.clear();
+            self.forge_review_summaries.clear();
+        }
+    }
+
+    /// Call whenever the whole local diff is loaded, so that anchors are
+    /// mapped against the files on screen and not against later edits.
+    pub(in crate::app) fn locate_local_pr_lines(&mut self) {
+        let (Some(pr), Some(review)) = (self.local_pr(), &self.revision_review) else {
+            return;
+        };
+        let base = match &review.range.diff_target {
+            RevisionDiffTarget::Explicit {
+                base: Some(base), ..
+            } => base,
+            _ => &pr.base_sha,
+        };
+        self.local_pr_lines = crate::forge::CheckoutLines::new(&self.vcs_info.root_path, pr, base);
+        self.remap_local_pr_threads();
+    }
+
+    pub(in crate::app) fn remap_local_pr_threads(&mut self) {
+        let Some(original) = &self.local_pr_threads else {
+            return;
+        };
+        // A commit subset can have different old and new sides. Restore
+        // checkout anchors only when returning to the cumulative review.
+        if Self::is_strict_commit_selection(self.commit_selection_range, self.review_commits.len())
+        {
+            self.forge_review_threads.clear();
+            return;
+        }
+        self.forge_review_threads.clone_from(original);
+        self.local_pr_lines
+            .remap_threads(&self.diff_files, &mut self.forge_review_threads);
+    }
+
+    pub fn pr_reload_started_at(&self) -> Option<Instant> {
+        self.pr_reload_state
+            .as_ref()
+            .map(|reload| reload.started_at)
+            .or_else(|| self.local_pr_refresh.as_ref().map(|r| r.started_at))
+    }
+
+    pub(in crate::app) fn show_checkout_sync(&mut self, sync: &crate::forge::CheckoutSync) {
+        use crate::forge::CheckoutSync;
+
+        let Some(notice) = sync.notice() else {
+            return;
+        };
+        match sync {
+            CheckoutSync::FastForwarded { .. } => self.set_message(notice),
+            _ => self.set_warning(notice),
+        }
+    }
+
+    /// The forge half of `:e` on a local PR review: the diff itself comes from
+    /// the ordinary local reload. No-op for every other review.
+    pub fn spawn_local_pr_refresh(&mut self) {
+        use crate::forge::traits::PullRequestTarget;
+
+        if let Some(refresh) = &mut self.local_pr_refresh {
+            refresh.repeat = true;
+            return;
+        }
+        let Some(pr) = self.local_pr() else {
+            return;
+        };
+        let target = PullRequestTarget::with_repository(
+            pr.repository.clone(),
+            pr.number,
+            pr.number.to_string(),
+        );
+        let repository = pr.repository.clone();
+        let root = self.vcs_info.root_path.clone();
+        let options = self.forge_backend_options;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.local_pr_refresh = Some(LocalPrRefresh {
+            started_at: Instant::now(),
+            repeat: false,
+            rx,
+        });
+        std::thread::spawn(move || {
+            let backend =
+                crate::forge::create_forge_backend(&repository, Some(root.clone()), options);
+            let result = crate::forge::fetch_local_pr(backend.as_ref(), target, &root)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(result);
+        });
+    }
+
+    /// Applies a landed refresh. Waits for Normal mode, because moving the
+    /// review under an open comment editor would shift its anchor.
+    pub fn poll_local_pr_refresh(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+
+        if self.input_mode != InputMode::Normal {
+            return;
+        }
+        let Some(refresh) = &self.local_pr_refresh else {
+            return;
+        };
+        let result = match refresh.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the refresh stopped unexpectedly".to_string()),
+        };
+        let repeat = refresh.repeat;
+        self.local_pr_refresh = None;
+        match result {
+            Ok(context) => self.finish_local_pr_refresh(context),
+            Err(e) => self.set_error(format!("PR refresh failed: {e}")),
+        }
+        if repeat {
+            self.spawn_local_pr_refresh();
+        }
+    }
+
+    pub(in crate::app) fn finish_local_pr_refresh(
+        &mut self,
+        context: crate::forge::LocalPrContext,
+    ) {
+        let on_overview = self.diff_state.cursor_line < self.review_comments_render_height();
+        let anchor = self.capture_pr_cursor_anchor().filter(|_| !on_overview);
+        let details = context.info.details.clone();
+        let republished = self
+            .local_pr()
+            .is_none_or(|old| old.head_sha != details.head_sha || old.base_sha != details.base_sha);
+        self.pr_info = Some(context.info);
+        if let Some(review) = &mut self.revision_review {
+            review.spec = Some(context.range);
+        }
+        match self.refresh_revision_range() {
+            Ok(RevisionRefresh::Reloaded { .. }) => {}
+            Ok(_) if republished => {
+                let _ = self.reload_diff_files();
+                self.locate_local_pr_lines();
+            }
+            Ok(_) => {}
+            Err(e) => self.set_error(format!("Reload failed: {e}")),
+        }
+        self.rebuild_annotations();
+        if let Some(anchor) = anchor {
+            self.restore_pr_cursor_to_anchor(&anchor);
+        }
+        self.diff_state.cursor_line = self.diff_state.cursor_line.min(self.max_cursor_line());
+        self.ensure_cursor_visible();
+        self.show_checkout_sync(&context.sync);
+        self.spawn_pr_threads_fetch(&details, Some(self.vcs_info.root_path.clone()));
+    }
+
     /// Shared tail of every PR path that assigns `diff_files`: place (or drop)
     /// the commit-message pseudo-file, then sort, expand and re-annotate.
     ///
@@ -93,6 +266,7 @@ impl App {
         self.range_diff_files = None;
         self.saved_inline_selection = None;
         self.reset_diff_state();
+        self.clear_local_pr();
         self.pr_info = Some(pr_info);
 
         // PR mode populates the inline selector with the PR's commits when
@@ -1079,7 +1253,7 @@ impl App {
         }
         match &self.diff_source {
             DiffSource::PullRequest(pr) => Some(&pr.url),
-            _ => None,
+            _ => self.local_pr().map(|pr| pr.url.as_str()),
         }
     }
 
@@ -1366,18 +1540,12 @@ impl App {
                 // Validate against the currently open PR. If the user has
                 // opened a different PR (or left PR mode) while the fetch
                 // was in flight, drop the result silently.
-                let current = match &self.diff_source {
-                    DiffSource::PullRequest(pr) => Some((
-                        pr.key.repository.clone(),
-                        pr.key.number,
-                        pr.key.head_sha.clone(),
-                    )),
-                    _ => None,
-                };
-                let still_relevant = current
-                    .as_ref()
-                    .map(|(r, n, sha)| *r == repository && *n == pr_number && *sha == head_sha)
-                    .unwrap_or(false);
+                let still_relevant = self.pr_result_is_current(&repository, pr_number, &head_sha)
+                    || self.local_pr().is_some_and(|pr| {
+                        pr.repository == repository
+                            && pr.number == pr_number
+                            && pr.head_sha == head_sha
+                    });
                 if !still_relevant {
                     return;
                 }
@@ -1385,8 +1553,13 @@ impl App {
                 let mut threads_loaded = false;
                 match threads {
                     Ok(t) => {
-                        self.forge_review_threads =
-                            crate::forge::remote_comments::dedupe_threads(t);
+                        let threads = crate::forge::remote_comments::dedupe_threads(t);
+                        if let Some(original) = &mut self.local_pr_threads {
+                            *original = threads;
+                            self.remap_local_pr_threads();
+                        } else {
+                            self.forge_review_threads = threads;
+                        }
                         threads_loaded = true;
                     }
                     Err(e) => {
@@ -1488,14 +1661,19 @@ impl App {
     /// from `:e` so users can pull the latest discussions without
     /// reopening the PR. No-op outside PR mode.
     pub fn refetch_pr_threads(&mut self) {
-        let local_checkout = self
-            .forge_backend
+        let details = self.open_pr_details().or_else(|| self.local_pr().cloned());
+        if let Some(details) = details {
+            self.spawn_pr_threads_fetch(&details, self.pr_checkout_path());
+        }
+    }
+
+    pub(in crate::app) fn pr_checkout_path(&self) -> Option<PathBuf> {
+        if self.local_pr().is_some() {
+            return Some(self.vcs_info.root_path.clone());
+        }
+        self.forge_backend
             .as_deref()
-            .and_then(|b| b.local_checkout_path());
-        let Some(details) = self.open_pr_details() else {
-            return;
-        };
-        self.spawn_pr_threads_fetch(&details, local_checkout);
+            .and_then(|b| b.local_checkout_path())
     }
 
     /// The open PR's details as far as a backend call needs them, rebuilt from

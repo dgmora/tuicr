@@ -986,6 +986,7 @@ fn make_in_flight(
         pr_head_sha: "abcdef0123".to_string(),
         repository: ForgeRepository::github("github.com", "agavra", "tuicr"),
         pr_number: 125,
+        local_session: None,
         started_at: Instant::now(),
     }
 }

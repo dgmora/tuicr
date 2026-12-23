@@ -1325,6 +1325,27 @@ pub fn load_latest_session_for_revision_spec(
     diff_source: SessionDiffSource,
     revision_spec: &str,
 ) -> Result<Option<(PathBuf, ReviewSession)>> {
+    load_latest_local_session(repo_path, branch_name, diff_source, |session| {
+        session.revision_spec.as_deref() == Some(revision_spec)
+    })
+}
+
+/// The most recently updated local session of this checkout and branch with
+/// this diff source, whatever commits it covers.
+pub fn load_latest_session_for_branch(
+    repo_path: &Path,
+    branch_name: &str,
+    diff_source: SessionDiffSource,
+) -> Result<Option<(PathBuf, ReviewSession)>> {
+    load_latest_local_session(repo_path, Some(branch_name), diff_source, |_| true)
+}
+
+fn load_latest_local_session(
+    repo_path: &Path,
+    branch_name: Option<&str>,
+    diff_source: SessionDiffSource,
+    matches: impl Fn(&ReviewSession) -> bool,
+) -> Result<Option<(PathBuf, ReviewSession)>> {
     let reviews_dir = get_reviews_dir()?;
     maybe_migrate(&reviews_dir)?;
 
@@ -1344,9 +1365,9 @@ pub fn load_latest_session_for_revision_spec(
         let Ok(session) = load_session(&full_path) else {
             continue;
         };
-        if session.revision_spec.as_deref() == Some(revision_spec)
-            && session.diff_source == diff_source
+        if session.diff_source == diff_source
             && session.branch_name.as_deref() == branch_name
+            && matches(&session)
         {
             return Ok(Some((full_path, session)));
         }
@@ -2503,6 +2524,38 @@ mod tests {
             )
             .unwrap()
             .is_none()
+        );
+    }
+
+    #[test]
+    fn should_find_the_latest_session_of_a_branch() {
+        let _g = with_test_reviews_dir();
+        let repo = make_repo();
+        let session = |id: &str, branch: &str, diff_source| {
+            make_local_session(
+                repo.clone(),
+                id,
+                Some(branch),
+                diff_source,
+                Some(vec!["a1".to_string(), id.to_string()]),
+            )
+        };
+        let source = SessionDiffSource::StagedUnstagedAndCommits;
+        save_session(&session("b1", "main", source)).unwrap();
+        let latest = session("b2", "main", source);
+        save_session(&latest).unwrap();
+        save_session(&session("b3", "topic", source)).unwrap();
+        save_session(&session("b4", "main", SessionDiffSource::CommitRange)).unwrap();
+
+        let (_, found) = load_latest_session_for_branch(&repo, "main", source)
+            .unwrap()
+            .expect("the branch has a session");
+
+        assert_eq!(found.id, latest.id);
+        assert!(
+            load_latest_session_for_branch(&repo, "other", source)
+                .unwrap()
+                .is_none()
         );
     }
 

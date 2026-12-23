@@ -43,6 +43,7 @@ impl App {
                     comments_visibility: options.pr_comments_visibility,
                 },
                 options.vcs_open_options(),
+                options.pr_local.then_some(options),
             );
         }
 
@@ -194,6 +195,24 @@ impl App {
                 },
             )
         })?;
+        Self::new_checkout(
+            vcs,
+            theme,
+            comment_type_configs,
+            output_to_stdout,
+            options,
+            draft_paths,
+        )
+    }
+
+    fn new_checkout(
+        vcs: Box<dyn VcsBackend>,
+        theme: Theme,
+        comment_type_configs: Option<Vec<CommentTypeConfig>>,
+        output_to_stdout: bool,
+        options: AppStartupOptions<'_>,
+        draft_paths: &[String],
+    ) -> Result<Self> {
         let vcs_info = vcs.info().clone();
         let highlighter =
             crate::profile::time("startup.syntax_highlighter", || theme.syntax_highlighter());
@@ -266,34 +285,22 @@ impl App {
                     highlighter,
                     options.path_filter,
                 )?;
-                let session = Self::load_or_create_staged_unstaged_and_commits_session(
-                    &vcs_info,
-                    &commit_ids,
-                );
-                let review_commits: Vec<CommitInfo> = crate::profile::time_with(
-                    "startup.selected_commit_info",
-                    || vcs.get_commits_info(&commit_ids),
-                    profile_commit_result,
-                )?
-                .into_iter()
-                .rev()
-                .collect();
-                // Prepend the staged/unstaged entries `worktree_row_status` calls for
-                let worktree_status = Self::get_change_status_with_ignore(
+                let session = if options.pr_local {
+                    Self::load_or_create_local_pr_session(
+                        &vcs_info,
+                        &commit_ids,
+                        options.pr_comments_visibility,
+                    )
+                } else {
+                    Self::load_or_create_staged_unstaged_and_commits_session(&vcs_info, &commit_ids)
+                };
+                let (worktree_status, all_commits) = Self::combined_commit_rows(
                     vcs.as_ref(),
                     &vcs_info.root_path,
+                    &commit_ids,
                     highlighter,
                     options.path_filter,
                 )?;
-                let rows = Self::worktree_row_status(vcs.working_copy_model(), worktree_status);
-                let mut all_commits = Vec::new();
-                if rows.staged {
-                    all_commits.push(Self::staged_commit_entry());
-                }
-                if rows.unstaged {
-                    all_commits.push(Self::unstaged_commit_entry());
-                }
-                all_commits.extend(review_commits);
 
                 let mut app = Self::build(
                     vcs,
@@ -649,6 +656,9 @@ impl App {
             pr_submit_rx: None,
             current_pr_head: None,
             pr_info: None,
+            local_pr_threads: None,
+            local_pr_lines: Default::default(),
+            local_pr_refresh: None,
             pr_info_rows_cache: std::cell::RefCell::new(None),
             forge_backend_options: ForgeBackendOptions::default(),
             should_quit: false,
@@ -887,6 +897,7 @@ impl App {
                 comments_visibility: None,
             },
             VcsOpenOptions::default(),
+            None,
         )
     }
 
@@ -900,6 +911,7 @@ impl App {
         commit_selection: CommitSelectionStart,
         display_options: PrDisplayOptions,
         vcs_open_options: VcsOpenOptions,
+        local_options: Option<AppStartupOptions<'_>>,
     ) -> Result<Self> {
         use crate::forge::pr_open::open_pull_request;
 
@@ -970,6 +982,28 @@ impl App {
                 crate::forge::traits::PullRequestTarget::number(number, format!("branch {branch}"))
             }
         };
+        if let Some(options) = local_options {
+            let root = local_repo_root
+                .as_deref()
+                .ok_or(TuicrError::NotARepository)?;
+            let context = crate::forge::fetch_local_pr(backend.as_ref(), parsed, root)?;
+            let details = context.info.details.clone();
+            let vcs = crate::vcs::detect_vcs_in(
+                root,
+                options.git_backend_preference,
+                vcs_open_options.diff_options(),
+            )?;
+            let mut app = Self::from_local_pr(
+                context,
+                vcs,
+                theme,
+                comment_type_configs,
+                output_to_stdout,
+                options,
+            )?;
+            app.spawn_pr_threads_fetch(&details, Some(root.to_owned()));
+            return Ok(app);
+        }
         let mut opened = open_pull_request(
             backend.as_ref(),
             parsed,
@@ -1001,6 +1035,41 @@ impl App {
         // Spawn thread-fetch on startup; the main event loop will drain
         // the receiver via `poll_pr_threads_events` once it begins.
         app.spawn_pr_threads_fetch(&details_for_threads, local_checkout_for_target);
+        Ok(app)
+    }
+
+    /// A `--local` review is the ordinary combined `-r … -w` review of the
+    /// checkout with the PR's context attached, so its session, editor, watch
+    /// and reload paths are the local ones.
+    pub(in crate::app) fn from_local_pr(
+        context: crate::forge::LocalPrContext,
+        vcs: Box<dyn VcsBackend>,
+        theme: Theme,
+        comment_type_configs: Option<Vec<CommentTypeConfig>>,
+        output_to_stdout: bool,
+        options: AppStartupOptions<'_>,
+    ) -> Result<Self> {
+        let crate::forge::LocalPrContext { info, range, sync } = context;
+        let forge_backend_options = options.forge_backend_options;
+        let mut app = Self::new_checkout(
+            vcs,
+            theme,
+            comment_type_configs,
+            output_to_stdout,
+            AppStartupOptions {
+                revisions: Some(&range),
+                working_tree: true,
+                commit_selection: CommitSelectionStart::All,
+                ..options
+            },
+            &[],
+        )?;
+        app.local_pr_threads = Some(Vec::new());
+        app.forge_backend_options = forge_backend_options;
+        app.pr_info = Some(info);
+        app.locate_local_pr_lines();
+        app.rebuild_annotations();
+        app.show_checkout_sync(&sync);
         Ok(app)
     }
 

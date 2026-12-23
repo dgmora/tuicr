@@ -42,6 +42,12 @@ command fails, naming `tuicr pr <number>` as the way out, when no PR matches, wh
 several do (the same branch name opened from different forks), on a detached
 `HEAD`, or outside a checkout.
 
+`tuicr pr [target] --local` opens the checked-out PR with local commits and
+working-tree changes. The checkout must contain the PR base. Commits the PR has
+and the checkout lacks are fetched, and fast-forwarded to when possible. See
+[local PR reviews](GITHUB.md#review-local-changes) for refresh, comments and
+submission.
+
 `tuicr update` takes an optional SemVer version to install a specific release,
 including an older known-good one. It only accepts a version number — there is
 no `latest` keyword; omit the argument to get the newest release. Pinning a

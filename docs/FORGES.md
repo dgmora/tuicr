@@ -25,6 +25,34 @@ Everything under `src/forge/`. Backends shell out to `gh` (GitHub), `glab` (GitL
 
 **Submit pipeline** (`src/forge/submit.rs`): preflight maps each comment to an inline anchor (path + line + side) by walking displayed hunks → unmappable ones go to the resolver modal (move to summary, or omit) → confirmation modal (warns if head advanced) → post via `gh api --input -` (stdin: multi-comment payloads exceed CLI arg limits; see `GhCommandRunner::run_with_stdin`).
 
+**Local PR review** (`pr --local`) uses the combined local revision and working-tree
+source, so its session, editor, diff watch and reload are the local ones. Only
+the PR panel and the discussions come from the forge. `:e` runs the
+ordinary local reload, with `refresh_revision_range` re-resolving the
+`<merge base>..HEAD` range, then `spawn_local_pr_refresh` refetches the PR.
+Landing it (`finish_local_pr_refresh`, only in Normal mode) updates the PR
+details and the range, and refetches the discussions. A moved PR head is never
+a new session here. Opening on a range with no session continues the branch's
+latest combined session (`App::load_or_create_local_pr_session`).
+`local_pr_threads` holds the original anchors so repeated reloads always map
+from the published head.
+`forge::checkout_sync` brings in a missing published head, on open and on `:e`:
+it fetches into `FETCH_HEAD` only (`ForgeKind::pull_request_head_ref`, else the
+head branch), then fast-forwards when HEAD is an ancestor and the PR's own
+branch is checked out. Otherwise the checkout stays as it is and
+`CheckoutSync::notice` says why. It runs before `resolve_diff_base_sha`, which
+can then answer from git. A diverged checkout rebased onto a newer base starts
+at its merge base with the tracking ref of the base branch.
+`App::local_pr_lines` maps published lines to the checkout. It is computed when
+the whole diff is loaded, never later, so anchors match the files on screen.
+Submit maps the other way (`forge::PublishedDiff`): comments go through the
+published diff to `map_comment`, a commit-scoped comment by the lines of its
+commit, and code that is not in the published head is
+`UnmappableReason::Unpublished`, which can only stay a draft. The receipt goes to
+`SubmitInFlightState::local_session`, not to the PR session of the same head.
+Read the PR under review with `App::reviewed_pr`. Remote draft deletion,
+`:ready`/`:draft` and remote reloads stay gated on `DiffSource::PullRequest`.
+
 ### Gotchas (forge and PR mode)
 
 F1. **`gh pr diff` must NOT use `--patch`** (per-commit mbox patches → duplicate file entries). Plain `gh pr diff` is cumulative. Test: `should_not_pass_patch_flag_to_gh_pr_diff`.

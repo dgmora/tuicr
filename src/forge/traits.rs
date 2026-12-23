@@ -50,6 +50,17 @@ impl ForgeKind {
         }
     }
 
+    /// The ref on the PR's own repository that holds its published head, which
+    /// also covers PRs opened from forks. `None` where only the source branch
+    /// does.
+    pub fn pull_request_head_ref(self, number: u64) -> Option<String> {
+        match self {
+            ForgeKind::GitHub | ForgeKind::Gitea => Some(format!("refs/pull/{number}/head")),
+            ForgeKind::GitLab => Some(format!("refs/merge-requests/{number}/head")),
+            ForgeKind::Bitbucket | ForgeKind::AzureDevOps | ForgeKind::Gerrit => None,
+        }
+    }
+
     /// PR list scopes this forge can query, in the order `r` steps through
     /// them in the selector's Pull Requests tab. `Open` always comes first.
     pub fn pr_list_scopes(self) -> &'static [PullRequestListScope] {

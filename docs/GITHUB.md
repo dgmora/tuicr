@@ -36,6 +36,41 @@ When you reopen a pull request you have reviewed before, tuicr preselects the co
 your latest submitted review and marks the commits that review already covered with `✓`
 ([KEYBINDINGS.md](KEYBINDINGS.md#inline-commit-selector)).
 
+## Review local changes
+
+Run `tuicr pr 125 --local` on the PR branch, or `tuicr pr --local` to infer the
+PR. The checkout must contain the PR base. The diff starts at the PR merge base
+and includes unpublished commits, staged changes and working-tree edits.
+
+When the PR has commits your checkout lacks, tuicr fetches them on open and on
+`:e`:
+
+- If your branch is only behind, tuicr fast-forwards it. Uncommitted edits stay.
+  If the new commits would overwrite one, the branch is left alone.
+- If your branch diverged (a rebase, an amend, or a force push), or another
+  branch is checked out, tuicr changes nothing and reviews your checkout.
+
+The status line says which of the two happened, and how many commits you lack.
+tuicr never rebases, creates merge commits or switches branches for you.
+
+- Press `e` to edit the checkout. Use `:e` after an agent edits files, creates
+  commits or pushes them. The review moves onto the new commits. All your
+  comments stay, at the line numbers they were written on, and unchanged files
+  keep their reviewed marks.
+- `:e` also refreshes the PR description and discussions from the forge. Inline
+  threads follow surviving lines in the cumulative diff. Use `:comments all` to
+  see outdated threads, including ones whose lines disappeared. Selecting a
+  subset of commits hides inline discussions until you select the full range.
+- Reopening after new commits continues the latest local review of the branch.
+  On a detached `HEAD`, only a review of the same commits is resumed.
+- `:submit` posts the comments whose code is already on the PR, at the lines it
+  has there. Comments on unpublished commits, uncommitted edits or untracked
+  files are listed as "Not published yet" and stay drafts. Push, press `:e` and
+  submit again to post them. Select all commits before submitting.
+- Marks and drafts live in the corresponding `-r … -w` session, separate from
+  the ones of `tuicr pr 125`. To delete a pending comment on GitHub, or to use
+  `:ready` and `:draft`, open the PR without `--local`.
+
 ## Submit a review
 
 `:submit` opens a picker with four events:

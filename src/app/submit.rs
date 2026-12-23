@@ -24,11 +24,11 @@ impl App {
         skip_confirm: bool,
     ) {
         use crate::forge::submit::{
-            CommentAnchor, InlineComment, ResolverAction, SubmitContext, SubmitEvent,
-            UnmappableItem, UnmappableReason, map_comment,
+            CommentAnchor, InlineComment, SubmitContext, SubmitEvent, UnmappableItem,
+            UnmappableReason, map_comment,
         };
 
-        let DiffSource::PullRequest(pr) = &self.diff_source else {
+        let Some(pr) = self.reviewed_pr() else {
             self.set_warning(":submit only applies in PR mode");
             return;
         };
@@ -41,6 +41,30 @@ impl App {
                 event.human_label()
             ));
             return;
+        }
+        let local_pr = self.local_pr();
+        if local_pr.is_some()
+            && Self::is_strict_commit_selection(
+                self.commit_selection_range,
+                self.review_commits.len(),
+            )
+        {
+            self.set_warning("Select all commits to submit a --local review");
+            return;
+        }
+        let mut published = None;
+        if let Some(local_pr) = local_pr {
+            published = crate::forge::PublishedDiff::new(
+                &self.vcs_info.root_path,
+                local_pr,
+                &self.local_pr_lines,
+            );
+            if published.is_none() {
+                self.set_warning(
+                    "Cannot submit: the published commits are not in your checkout. Use :e to fetch them",
+                );
+                return;
+            }
         }
         // When the inline commit selector shows a strict subset, comments
         // anchor to the displayed (subset) diff, so `commit_id` must be the
@@ -76,6 +100,10 @@ impl App {
         let files: Vec<&DiffFile> = self.diff_files.iter().collect();
 
         let submit_ctx = SubmitContext::new(&self.forge_config, &self.comment_types);
+        let mut place = |comment, anchor, file| match &mut published {
+            Some(published) => published.map_comment(comment, anchor, file, submit_ctx),
+            None => map_comment(comment, anchor, file, submit_ctx),
+        };
 
         let mut mappable: Vec<InlineComment> = Vec::new();
         let mut unmappable: Vec<UnmappableItem> = Vec::new();
@@ -97,7 +125,7 @@ impl App {
                 }
                 total_local_drafts += 1;
                 bucket_mapping(
-                    map_comment(comment, CommentAnchor::FileLevel, file, submit_ctx),
+                    place(comment, CommentAnchor::FileLevel, file),
                     &mut mappable,
                     &mut unmappable,
                 );
@@ -118,11 +146,7 @@ impl App {
                             side: comment.side.unwrap_or_default(),
                         }
                     };
-                    bucket_mapping(
-                        map_comment(comment, anchor, file, submit_ctx),
-                        &mut mappable,
-                        &mut unmappable,
-                    );
+                    bucket_mapping(place(comment, anchor, file), &mut mappable, &mut unmappable);
                 }
             }
         }
@@ -130,8 +154,31 @@ impl App {
         // Comments on a commit message are never posted inline: the message
         // is not a file of the PR diff, and most forges have nowhere to
         // anchor one. The resolver can move them into the review summary.
-        for commit in self.pr_commits.iter().rev() {
-            let path = DiffFile::commit_message_path(&commit.short_oid);
+        let messages: Vec<(PathBuf, UnmappableReason)> = match &published {
+            Some(published) => self
+                .review_commits
+                .iter()
+                .rev()
+                .map(|commit| {
+                    let reason = if published.has_commit(&commit.id) {
+                        UnmappableReason::CommitMessage
+                    } else {
+                        UnmappableReason::Unpublished
+                    };
+                    (DiffFile::commit_message_path(&commit.short_id), reason)
+                })
+                .collect(),
+            None => self
+                .pr_commits
+                .iter()
+                .rev()
+                .map(|commit| {
+                    let path = DiffFile::commit_message_path(&commit.short_oid);
+                    (path, UnmappableReason::CommitMessage)
+                })
+                .collect(),
+        };
+        for (path, reason) in messages {
             let Some(review) = self.session.files.get(&path) else {
                 continue;
             };
@@ -149,7 +196,7 @@ impl App {
                 unmappable.push(UnmappableItem {
                     comment: comment.clone(),
                     file: path.clone(),
-                    reason: UnmappableReason::CommitMessage,
+                    reason: reason.clone(),
                 });
             }
         }
@@ -168,15 +215,26 @@ impl App {
                 .is_some_and(|kind| kind.allows_bare_request_changes()),
             _ => false,
         };
+        let unpublished = unmappable
+            .iter()
+            .filter(|item| item.reason == UnmappableReason::Unpublished)
+            .count();
         if !bare_allowed
-            && total_local_drafts == 0
+            && total_local_drafts == unpublished
             && !self.session.review_comments.iter().any(|c| !c.is_locked())
         {
-            self.set_warning("Nothing to submit — no local-draft comments");
+            self.set_warning(if unpublished == 0 {
+                "Nothing to submit — no local-draft comments"
+            } else {
+                "Nothing to submit yet: all comments are on unpublished lines"
+            });
             return;
         }
 
-        let resolver_choices = vec![ResolverAction::default(); unmappable.len()];
+        let resolver_choices = unmappable
+            .iter()
+            .map(|item| item.reason.default_action())
+            .collect();
         let has_unmappable = !unmappable.is_empty();
         self.submit_state = Some(SubmitState {
             event,
@@ -204,7 +262,7 @@ impl App {
     /// then runs through preflight with `skip_confirm = true` so no extra
     /// confirmation modal follows.
     pub fn start_submit_action_picker(&mut self) {
-        if !matches!(self.diff_source, DiffSource::PullRequest(_)) {
+        if self.reviewed_pr().is_none() {
             self.set_warning(":submit only applies in PR mode");
             return;
         }
@@ -271,8 +329,10 @@ impl App {
     }
 
     pub fn submit_resolver_toggle(&mut self) {
-        use crate::forge::submit::ResolverAction;
+        use crate::forge::submit::{ResolverAction, UnmappableReason};
         if let Some(state) = self.submit_state.as_mut()
+            && let Some(item) = state.unmappable.get(state.resolver_cursor)
+            && item.reason != UnmappableReason::Unpublished
             && let Some(choice) = state.resolver_choices.get_mut(state.resolver_cursor)
         {
             *choice = match choice {
@@ -334,7 +394,7 @@ impl App {
 
         // Snapshot identity from the PR diff source first so the borrow on
         // `submit_state` below doesn't conflict.
-        let DiffSource::PullRequest(pr) = self.diff_source.clone() else {
+        let Some(pr) = self.reviewed_pr().map(|pr| pr.into_owned()) else {
             return Err(TuicrError::UnsupportedOperation(
                 "Not in PR mode".to_string(),
             ));
@@ -380,15 +440,13 @@ impl App {
             pr_head_sha: pr.key.head_sha.clone(),
             repository: pr.key.repository.clone(),
             pr_number: pr.key.number,
+            local_session: self.local_pr().and(self.session_path.clone()),
             started_at: Instant::now(),
         };
         self.pr_submit_state = Some(in_flight.clone());
         self.input_mode = InputMode::Normal;
 
-        let local_checkout = self
-            .forge_backend
-            .as_deref()
-            .and_then(|backend| backend.local_checkout_path());
+        let local_checkout = self.pr_checkout_path();
 
         let (tx, rx) = std::sync::mpsc::channel();
         self.pr_submit_rx = Some(rx);
@@ -487,11 +545,15 @@ impl App {
         let Some(in_flight) = in_flight else {
             return;
         };
-        if !self.pr_result_is_current(
-            &in_flight.repository,
-            in_flight.pr_number,
-            &in_flight.pr_head_sha,
-        ) {
+        let is_current = match &in_flight.local_session {
+            Some(path) => self.local_pr().is_some() && self.session_path.as_ref() == Some(path),
+            None => self.pr_result_is_current(
+                &in_flight.repository,
+                in_flight.pr_number,
+                &in_flight.pr_head_sha,
+            ),
+        };
+        if !is_current {
             match result {
                 Ok(response) => self.persist_submit_receipt_to_origin(&in_flight, &response),
                 // Comments that posted before the failure belong to their own
@@ -563,18 +625,13 @@ impl App {
     /// Used to keep submit messaging accurate across GitHub, GitLab, Bitbucket,
     /// and Azure DevOps.
     pub fn forge_display_name(&self) -> &'static str {
-        match &self.diff_source {
-            DiffSource::PullRequest(pr) => pr.key.repository.kind.display_name(),
-            _ => "forge",
-        }
+        self.forge_kind()
+            .map_or("forge", |kind| kind.display_name())
     }
 
     /// Return the forge backing the active PR/MR diff, when reviewing one.
     pub fn forge_kind(&self) -> Option<crate::forge::traits::ForgeKind> {
-        match &self.diff_source {
-            DiffSource::PullRequest(pr) => Some(pr.key.repository.kind),
-            _ => None,
-        }
+        self.reviewed_pr().map(|pr| pr.key.repository.kind)
     }
 
     /// Apply the create-review result on the main thread. On success: flip
@@ -607,10 +664,10 @@ impl App {
         let forge_name = self.forge_display_name();
         let message = match in_flight.event {
             SubmitEvent::Draft => {
-                let pr_url = match &self.diff_source {
-                    DiffSource::PullRequest(pr) => pr.url.clone(),
-                    _ => String::new(),
-                };
+                let pr_url = self
+                    .reviewed_pr()
+                    .map(|pr| pr.url.clone())
+                    .unwrap_or_default();
                 if pr_url.is_empty() {
                     format!(
                         "Pushed pending {forge_name} review #{}: {} inline, {} moved to summary",
@@ -664,7 +721,12 @@ impl App {
             in_flight.pr_number,
             in_flight.pr_head_sha.clone(),
         );
-        let Ok(Some((path, origin))) = crate::persistence::storage::load_pr_session(&key) else {
+        let origin = match &in_flight.local_session {
+            Some(path) => crate::persistence::storage::load_session(path)
+                .map(|session| Some((path.clone(), session))),
+            None => crate::persistence::storage::load_pr_session(&key),
+        };
+        let Ok(Some((path, origin))) = origin else {
             return;
         };
         let _ = crate::persistence::storage::save_session_by_identity(

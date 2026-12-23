@@ -36,6 +36,7 @@ pub struct CliArgs {
     pub pr_target: Option<String>,
     /// `tuicr pr` without a target: review the PR for the current branch.
     pub pr_current_branch: bool,
+    pub pr_local: bool,
     /// Override the forge repo used for PR operations.
     pub repo_url: Option<String>,
     /// Use a named VCS remote for PR operations.
@@ -214,6 +215,10 @@ struct PrCommand {
     /// PR target: <number>, <owner/repo#N>, or a PR URL. Defaults to the PR
     /// for the current branch.
     target: Option<String>,
+
+    /// Review the checkout, including unpublished changes, with the PR's details and discussions.
+    #[arg(long)]
+    local: bool,
 
     #[command(flatten)]
     options: TuiOptions,
@@ -439,11 +444,14 @@ impl From<Cli> for CliArgs {
             Some(Subcmd::Tui(command)) => match command.command {
                 Some(TuiSubcmd::Pr(pr)) => (
                     cli.tui_options.merge(command.options).merge(pr.options),
-                    Some(pr.target),
+                    Some((pr.target, pr.local)),
                 ),
                 None => (cli.tui_options.merge(command.options), None),
             },
-            Some(Subcmd::Pr(pr)) => (cli.tui_options.merge(pr.options), Some(pr.target)),
+            Some(Subcmd::Pr(pr)) => (
+                cli.tui_options.merge(pr.options),
+                Some((pr.target, pr.local)),
+            ),
             Some(Subcmd::Review { command }) => {
                 return Self {
                     review_command: Some(command),
@@ -477,8 +485,9 @@ impl From<Cli> for CliArgs {
             all_files: options.all_files,
             stdin: options.stdin,
             start_line: options.start_line,
-            pr_current_branch: matches!(pr, Some(None)),
-            pr_target: pr.flatten(),
+            pr_current_branch: matches!(pr, Some((None, _))),
+            pr_local: matches!(pr, Some((_, true))),
+            pr_target: pr.and_then(|(target, _)| target),
             repo_url: options.repo_url,
             remote: options.remote,
             ..Self::default()
@@ -1169,6 +1178,16 @@ mod tests {
         let err =
             parse_for_test(&["tuicr", "--theme", "dark", "update"]).expect_err("parse should fail");
         assert_eq!(err.kind(), ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn local_pr_accepts_explicit_and_inferred_targets() {
+        let args = parse_for_test(&["tuicr", "pr", "125", "--local"]).unwrap();
+        assert_eq!(args.pr_target.as_deref(), Some("125"));
+        assert!(args.pr_local);
+        let args = parse_for_test(&["tuicr", "tui", "pr", "--local"]).unwrap();
+        assert!(args.pr_local && args.pr_current_branch);
+        assert!(!parse_for_test(&["tuicr", "pr"]).unwrap().pr_local);
     }
 
     #[test]

@@ -237,6 +237,9 @@ fn with_head_commit(label: &str, app: &App) -> String {
 /// commit it is diffed against. Returns `None` only when there is nothing to
 /// add beyond `vcs:branch`, which now means an empty repository.
 fn header_source_chunk(app: &App) -> Option<String> {
+    if let Some(pr) = app.local_pr() {
+        return Some(format!("local PR #{} · {}", pr.number, pr.title));
+    }
     match &app.diff_source {
         // The working-tree family all diff against HEAD but never named it, so
         // the commit under review was only visible via `-r <sha>`. The
@@ -557,8 +560,8 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
             ),
             width,
         )
-    } else if let Some(reload) = app.pr_reload_state.as_ref() {
-        let glyph = crate::ui::selector::pr_open_spinner_glyph(reload.started_at.elapsed());
+    } else if let Some(started_at) = app.pr_reload_started_at() {
+        let glyph = crate::ui::selector::pr_open_spinner_glyph(started_at.elapsed());
         let content = format!(" {glyph} Reloading PR… ");
         let width = content.chars().count();
         (
