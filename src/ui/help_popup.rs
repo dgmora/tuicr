@@ -889,7 +889,7 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         comment_mode_row(
             "comment_vim",
             if app.comment_vim_enabled {
-                "Vim ON (i/a:insert Esc:normal hjkl dd/ciw/x u; A-Enter:save A-Esc:discard :w/:q)"
+                "Vim ON (i/a:insert Esc:normal hjkl dd/cc/ciw/x u; A-Enter:save A-Esc:discard :w/:q)"
             } else {
                 "Set comment_vim=true (or :vim) for vim modal editing"
             },

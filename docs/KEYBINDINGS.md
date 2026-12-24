@@ -304,7 +304,7 @@ shorter row. Horizontal movement or editing sets the column for subsequent
 vertical movement. Up/Down stop at the first or last row.
 
 With `comment_vim = true` the box uses [`edtui`](https://github.com/preiter93/edtui)
-modal editing (Normal/Insert/Visual: `hjkl`, `w`/`b`/`e`, `dd`/`D`/`ciw`/`x`,
+modal editing (Normal/Insert/Visual: `hjkl`, `w`/`b`/`e`, `dd`/`cc`/`D`/`ciw`/`x`,
 `u`/`Ctrl-r`, visual `v`+`y`/`d`/`p`). From Normal mode `:w` (or `Enter` twice)
 saves and `:q` (or `Esc`/`q` twice) cancels — the first press arms the action
 and the header shows a confirm hint. `Alt-Enter` (Option+Enter) accepts and

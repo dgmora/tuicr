@@ -6,7 +6,9 @@
 //! char-col), both UTF-8 aware.
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use edtui::actions::{DeleteChar, Execute};
+use edtui::actions::delete::DeleteToEndOfLine;
+use edtui::actions::{Chainable, DeleteChar, Execute, MoveToFirst, SwitchMode};
+use edtui::events::{KeyEventRegister, KeyInput};
 use edtui::{EditorEventHandler, EditorMode, EditorState, Index2, Lines};
 
 /// Key codes edtui can convert; anything else makes it panic.
@@ -46,7 +48,7 @@ impl CommentVimEditor {
         state.cursor = byte_to_index2(text, cursor_byte);
         Self {
             state,
-            events: EditorEventHandler::default(),
+            events: vim_events(),
         }
     }
 
@@ -145,6 +147,18 @@ impl CommentVimEditor {
         let cursor = index2_to_byte(&text, self.state.cursor);
         (text, cursor)
     }
+}
+
+/// edtui's vim keymap plus `cc`, which it lacks.
+fn vim_events() -> EditorEventHandler {
+    let mut events = EditorEventHandler::vim_mode();
+    events.key_handler.insert(
+        KeyEventRegister::n(vec![KeyInput::new('c'), KeyInput::new('c')]),
+        SwitchMode(EditorMode::Insert)
+            .chain(MoveToFirst())
+            .chain(DeleteToEndOfLine),
+    );
+    events
 }
 
 /// Convert an edtui `(row, col)` index into a UTF-8 byte offset into `text`.
@@ -311,6 +325,42 @@ mod tests {
         editor.feed_key(key('d'));
         let (text, _) = editor.feed_key(key('d'));
         assert_eq!(text, "line2");
+    }
+
+    #[test]
+    fn normal_mode_cc_changes_only_the_current_line() {
+        for (original, cursor, expected) in [
+            ("one\ntwo\nthree", "one\nt".len(), ("one\nX\nthree", 5)),
+            ("one\ntwo", "one\ntw".len(), ("one\nX", 5)),
+            (
+                "one\n  two\nthree",
+                "one\n  tw".len(),
+                ("one\n  X\nthree", 7),
+            ),
+            ("one\n\nthree", "one\n".len(), ("one\nX\nthree", 5)),
+            ("one\n  \nthree", "one\n ".len(), ("one\nX\nthree", 5)),
+        ] {
+            let mut editor = CommentVimEditor::from_buffer(original, cursor);
+            editor.feed_key(special(KeyCode::Esc));
+            editor.feed_key(key('c'));
+            editor.feed_key(key('c'));
+            assert_eq!(editor.label(), "INSERT");
+            assert_eq!(
+                editor.feed_key(key('X')),
+                (expected.0.to_string(), expected.1),
+                "cc on {original:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_undo_restores_the_cc_line() {
+        let mut editor = CommentVimEditor::from_buffer("one\ntwo", "one\n".len());
+        editor.feed_key(special(KeyCode::Esc));
+        editor.feed_key(key('c'));
+        editor.feed_key(key('c'));
+        editor.feed_key(special(KeyCode::Esc));
+        assert_eq!(editor.feed_key(key('u')).0, "one\ntwo");
     }
 
     fn roundtrip(text: &str, byte: usize) {
