@@ -227,7 +227,7 @@ impl<W: Write> TerminalSession<W> {
         }
         self.active = false;
         set_panic_restore_target(PanicRestoreTarget::None);
-        self.set_cursor_shape(CursorShape::Default)?;
+        let _ = self.set_cursor_shape(CursorShape::Default);
         deactivate_writer(
             self.terminal.backend_mut(),
             self.features.mouse_enabled,
