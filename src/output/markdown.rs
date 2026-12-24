@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::io::Write as IoWrite;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use arboard::Clipboard;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -18,6 +18,7 @@ use crate::model::{
     Comment, CommentType, DiffFile, DiffHunk, DiffLine, LineOrigin, LineRange, LineSide,
     ReviewSession,
 };
+use crate::process::run_shell_command;
 use crate::slug::short_sha;
 /// (file_path, line_range, side, comment_type, content, commit_id, code_block)
 type CommentEntry<'a> = (
@@ -345,7 +346,9 @@ fn copy_with_command(
     fallback: impl FnOnce(&str) -> Result<&'static str>,
 ) -> Result<ClipboardCopy> {
     let command = command.filter(|c| !c.trim().is_empty());
-    let failure = match command.map(|command| run_clipboard_command(command, text, timeout)) {
+    let failure = match command
+        .map(|command| run_shell_command("clipboard_command", command, text, timeout))
+    {
         Some(Ok(())) => {
             return Ok(ClipboardCopy {
                 via_terminal: false,
@@ -400,87 +403,6 @@ fn first_copy_success(
     Err(failure.unwrap_or_else(|| {
         TuicrError::Clipboard("no clipboard method copied the text".to_string())
     }))
-}
-
-/// Run the user's `clipboard_command` through the shell with the text on
-/// stdin. Success needs the whole text written and exit 0 within `timeout`.
-fn run_clipboard_command(
-    command: &str,
-    text: &str,
-    timeout: Duration,
-) -> std::result::Result<(), String> {
-    use std::process::{Command, Stdio};
-    let (shell, flag) = if cfg!(windows) {
-        ("cmd", "/C")
-    } else {
-        ("sh", "-c")
-    };
-    let mut cmd = Command::new(shell);
-    cmd.args([flag, command])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    // Own process group, so a timeout also kills what the shell started.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("clipboard_command could not start ({e})"))?;
-    let deadline = Instant::now() + timeout;
-    let timed_out = || format!("clipboard_command timed out after {timeout:?}");
-
-    // Written from a thread so a command that never reads cannot outlast the
-    // timeout. A stdin holder that escapes the group (Windows, setsid) leaves
-    // this detached thread blocked until it exits: at most one per copy.
-    let (written_tx, written_rx) = std::sync::mpsc::channel();
-    let stdin = child.stdin.take();
-    let input = text.to_owned();
-    std::thread::spawn(move || {
-        let written = stdin.is_some_and(|mut stdin| stdin.write_all(input.as_bytes()).is_ok());
-        let _ = written_tx.send(written);
-    });
-
-    let mut poll = Duration::from_millis(1);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(poll);
-                poll = (poll * 2).min(Duration::from_millis(20));
-            }
-            waited => {
-                kill_and_reap(&mut child);
-                return Err(match waited {
-                    Err(e) => format!("clipboard_command failed ({e})"),
-                    _ => timed_out(),
-                });
-            }
-        }
-    };
-    if !status.success() {
-        return Err(format!("clipboard_command failed ({status})"));
-    }
-    // The child is reaped and its group id may be reused, so signal nothing.
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    match written_rx.recv_timeout(remaining.max(Duration::from_millis(50))) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("clipboard_command did not read all copied text".to_string()),
-        Err(_) => Err(timed_out()),
-    }
-}
-
-/// Kill the unreaped `child` and its process group, then reap it.
-fn kill_and_reap(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    if let Ok(pgid) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: plain syscall; the child is not reaped yet, so the group
-        // `process_group(0)` created still belongs to it.
-        unsafe {
-            libc::kill(-pgid, libc::SIGKILL);
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Try xclip (X11) then wl-copy (Wayland). Returns the tool that succeeded.
@@ -1112,6 +1034,7 @@ mod tests {
     use crate::app::CommentTypeDefinition;
     use crate::model::{Comment, CommentType, FileStatus, LineRange, LineSide, SessionDiffSource};
     use std::path::PathBuf;
+    use std::time::Instant;
 
     /// Export settings with only the legend suppressed.
     fn legend_off() -> ExportConfig {

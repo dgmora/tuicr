@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandOutputErrorKind {
@@ -297,6 +298,88 @@ fn opener_argv(url: &str) -> std::io::Result<Vec<&str>> {
     } else {
         vec!["xdg-open", url]
     })
+}
+
+/// Run the user's command from the config key `setting` through the shell with
+/// `text` on stdin. Success needs the whole text written and exit 0 within
+/// `timeout`.
+pub(crate) fn run_shell_command(
+    setting: &str,
+    command: &str,
+    text: &str,
+    timeout: Duration,
+) -> std::result::Result<(), String> {
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/C")
+    } else {
+        ("sh", "-c")
+    };
+    let mut cmd = Command::new(shell);
+    cmd.args([flag, command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Own process group, so a timeout also kills what the shell started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{setting} could not start ({e})"))?;
+    let deadline = Instant::now() + timeout;
+    let timed_out = || format!("{setting} timed out after {timeout:?}");
+
+    // Written from a thread so a command that never reads cannot outlast the
+    // timeout. A stdin holder that escapes the group (Windows, setsid) leaves
+    // this detached thread blocked until it exits: at most one per copy.
+    let (written_tx, written_rx) = std::sync::mpsc::channel();
+    let stdin = child.stdin.take();
+    let input = text.to_owned();
+    std::thread::spawn(move || {
+        let written = stdin.is_some_and(|mut stdin| stdin.write_all(input.as_bytes()).is_ok());
+        let _ = written_tx.send(written);
+    });
+
+    let mut poll = Duration::from_millis(1);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(poll);
+                poll = (poll * 2).min(Duration::from_millis(20));
+            }
+            waited => {
+                kill_and_reap(&mut child);
+                return Err(match waited {
+                    Err(e) => format!("{setting} failed ({e})"),
+                    _ => timed_out(),
+                });
+            }
+        }
+    };
+    if !status.success() {
+        return Err(format!("{setting} failed ({status})"));
+    }
+    // The child is reaped and its group id may be reused, so signal nothing.
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    match written_rx.recv_timeout(remaining.max(Duration::from_millis(50))) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("{setting} did not read all copied text")),
+        Err(_) => Err(timed_out()),
+    }
+}
+
+/// Kill the unreaped `child` and its process group, then reap it.
+fn kill_and_reap(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    if let Ok(pgid) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: plain syscall; the child is not reaped yet, so the group
+        // `process_group(0)` created still belongs to it.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
