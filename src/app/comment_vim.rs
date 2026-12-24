@@ -132,6 +132,12 @@ impl App {
         }
     }
 
+    pub fn comment_vim_abandon_key_sequence(&mut self) {
+        if let Some(editor) = self.comment_vim_editor.as_mut() {
+            editor.abandon_key_sequence();
+        }
+    }
+
     /// Insert a soft tab (`comment_tab_width` spaces) into the vim overlay,
     /// used for Tab while typing in Insert mode.
     pub fn comment_vim_insert_soft_tab(&mut self) {

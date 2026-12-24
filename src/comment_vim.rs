@@ -84,8 +84,15 @@ impl CommentVimEditor {
             self.delete_word_backward();
         } else if edtui_handles(key.code) {
             self.events.on_key_event(key, &mut self.state);
+        } else {
+            self.abandon_key_sequence();
         }
         self.text_and_cursor()
+    }
+
+    /// edtui cannot clear its pending keys, so start over with a fresh handler.
+    pub fn abandon_key_sequence(&mut self) {
+        self.events = vim_events();
     }
 
     /// Vim's Insert-mode `^W`: delete the whitespace and then the run of
@@ -137,6 +144,7 @@ impl CommentVimEditor {
 
     /// Feed a bracketed-paste payload, returning the synced `(text, byte_cursor)`.
     pub fn feed_paste(&mut self, text: String) -> (String, usize) {
+        self.abandon_key_sequence();
         self.events.on_event(Event::Paste(text), &mut self.state);
         self.text_and_cursor()
     }
@@ -361,6 +369,20 @@ mod tests {
         editor.feed_key(key('c'));
         editor.feed_key(special(KeyCode::Esc));
         assert_eq!(editor.feed_key(key('u')).0, "one\ntwo");
+    }
+
+    #[test]
+    fn unmapped_key_and_paste_abandon_a_pending_operator() {
+        let mut editor = CommentVimEditor::from_buffer("one two", 0);
+        editor.feed_key(special(KeyCode::Esc));
+        editor.feed_key(key('c'));
+        editor.feed_key(special(KeyCode::F(1)));
+        assert_eq!(editor.feed_key(key('c')).0, "one two");
+        assert!(editor.is_normal_mode());
+
+        let pasted = editor.feed_paste("X".to_string()).0;
+        assert_eq!(editor.feed_key(key('c')).0, pasted);
+        assert!(editor.is_normal_mode());
     }
 
     fn roundtrip(text: &str, byte: usize) {

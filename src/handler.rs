@@ -227,11 +227,13 @@ fn handle_comment_vim_key(app: &mut App, key: KeyEvent) -> bool {
     if normal && key.modifiers.is_empty() {
         match key.code {
             KeyCode::Enter => {
+                app.comment_vim_abandon_key_sequence();
                 app.comment_vim_enter_normal();
                 return true;
             }
             // `q` behaves exactly like Esc here (arm/confirm cancel).
             KeyCode::Esc | KeyCode::Char('q') => {
+                app.comment_vim_abandon_key_sequence();
                 app.comment_vim_esc_normal();
                 return true;
             }
@@ -253,8 +255,12 @@ fn handle_comment_vim_key(app: &mut App, key: KeyEvent) -> bool {
         // `:` opens the command-line in Normal mode (`:w` saves, `:q` cancels).
         // Esc/Enter in Normal fall through to edtui (Esc is a no-op there).
         KeyCode::Char(':') if normal => app.start_comment_vim_command(),
-        _ => app.comment_vim_feed_key(key),
+        _ => {
+            app.comment_vim_feed_key(key);
+            return true;
+        }
     }
+    app.comment_vim_abandon_key_sequence();
     true
 }
 
