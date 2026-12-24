@@ -6,7 +6,8 @@ the Tui drives it as usual. Every synchronized update the command draws (`CSI ?2
 one JSON line: its size in bytes and how many reads of the pty it took. `frames(log)` reads them back. With
 `da1_only=True` the pty also answers the startup keyboard probe the way tmux does (a Primary Device Attributes reply,
 no kitty flags), and the command's terminal-control requests are logged for `controls(log)`. OSC 7577 resume
-reports are logged for `resume_reports(log)`. Stdlib only: this file
+reports are logged for `resume_reports(log)`, and every cursor-shape request (DECSCUSR, `CSI n SP q`) for
+`cursor_styles(log)`. Stdlib only: this file
 runs as a script in the pane.
 """
 
@@ -29,6 +30,7 @@ OPEN, CLOSE = b"\x1b[?2026h", b"\x1b[?2026l"
 PROBE = b"\x1b[?u\x1b[c"
 DA1_ONLY = b"\x1b[?1;2c"
 CONTROLS = {b"\x1b[>4;1m": "modify-other-keys:1", b"\x1b[>4;0m": "modify-other-keys:0"}
+DECSCUSR = re.compile(rb"\x1b\[([0-6]) q")
 OSC7577 = re.compile(rb"\x1b\]7577;([^\x07\x1b]*)(?:\x07|\x1b\\)")
 
 
@@ -51,6 +53,14 @@ def controls(log: str | os.PathLike[str]) -> list[str]:
     if not path.exists():
         return []
     return [e["control"] for e in map(json.loads, path.read_text().splitlines()) if "control" in e]
+
+
+def cursor_styles(log: str | os.PathLike[str]) -> list[int]:
+    """The cursor shapes the command asked for, oldest first: 0 the terminal's default, 2 block, 6 bar."""
+    path = Path(log)
+    if not path.exists():
+        return []
+    return [e["cursor_style"] for e in map(json.loads, path.read_text().splitlines()) if "cursor_style" in e]
 
 
 def resume_reports(log: str | os.PathLike[str]) -> list[str]:
@@ -87,6 +97,7 @@ class Terminal:
         self.probe_answered = False
         self.seen: set[bytes] = set()
         self.osc = b""
+        self.cursor = b""
 
     def observe(self, data: bytes, master: int) -> None:
         """Consume the command's output: answer the startup probe and log each control request once."""
@@ -99,6 +110,12 @@ class Terminal:
             if seq in window and seq not in self.seen:
                 self.seen.add(seq)
                 print(json.dumps({"control": name}), file=self.log, flush=True)
+        self.cursor += data
+        end = 0
+        for m in DECSCUSR.finditer(self.cursor):
+            print(json.dumps({"cursor_style": int(m.group(1))}), file=self.log, flush=True)
+            end = m.end()
+        self.cursor = self.cursor[max(end, len(self.cursor) - 4) :]
         self.osc += data
         end = 0
         for m in OSC7577.finditer(self.osc):

@@ -2,6 +2,7 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use crossterm::{
+    cursor::SetCursorStyle,
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
         KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
@@ -37,6 +38,25 @@ static PANIC_RESTORE_TARGET: AtomicU8 = AtomicU8::new(PanicRestoreTarget::None a
 
 fn set_panic_restore_target(target: PanicRestoreTarget) {
     PANIC_RESTORE_TARGET.store(target as u8, Ordering::Release);
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    /// Whatever the user's terminal is configured to draw.
+    #[default]
+    Default,
+    Block,
+    Bar,
+}
+
+impl From<CursorShape> for SetCursorStyle {
+    fn from(shape: CursorShape) -> Self {
+        match shape {
+            CursorShape::Default => Self::DefaultUserShape,
+            CursorShape::Block => Self::SteadyBlock,
+            CursorShape::Bar => Self::SteadyBar,
+        }
+    }
 }
 
 /// Terminal capabilities enabled for one tuicr TUI session.
@@ -105,6 +125,7 @@ pub struct TerminalSession<W: Write> {
     /// The xterm modifyOtherKeys fallback was requested because the kitty
     /// keyboard probe failed. Only then may deactivation reset it.
     modify_other_keys: bool,
+    cursor_shape: CursorShape,
 }
 
 impl<W: Write> TerminalSession<W> {
@@ -129,6 +150,7 @@ impl<W: Write> TerminalSession<W> {
             features,
             active: true,
             modify_other_keys,
+            cursor_shape: CursorShape::Default,
         })
     }
 
@@ -146,6 +168,12 @@ impl<W: Write> TerminalSession<W> {
     /// not manage directly.
     pub fn backend_mut(&mut self) -> &mut CrosstermBackend<W> {
         self.terminal.backend_mut()
+    }
+
+    /// Changes the cursor shape. Leaving TUI mode gives the terminal its own
+    /// shape back.
+    pub fn set_cursor_shape(&mut self, shape: CursorShape) -> io::Result<()> {
+        apply_cursor_shape(self.terminal.backend_mut(), &mut self.cursor_shape, shape)
     }
 
     /// Restores the terminal state for the normal exit path.
@@ -199,6 +227,7 @@ impl<W: Write> TerminalSession<W> {
         }
         self.active = false;
         set_panic_restore_target(PanicRestoreTarget::None);
+        self.set_cursor_shape(CursorShape::Default)?;
         deactivate_writer(
             self.terminal.backend_mut(),
             self.features.mouse_enabled,
@@ -235,6 +264,7 @@ impl<W: Write> Drop for TerminalSession<W> {
         if self.active {
             self.active = false;
             set_panic_restore_target(PanicRestoreTarget::None);
+            let _ = self.set_cursor_shape(CursorShape::Default);
             deactivate_writer_best_effort(
                 self.terminal.backend_mut(),
                 self.features.mouse_enabled,
@@ -320,6 +350,20 @@ fn restore_target_best_effort<S, T>(
             }
         }
     }
+}
+
+/// Writes only on a change, so a terminal that never needs another shape is
+/// never sent the sequence.
+fn apply_cursor_shape<W: Write>(
+    writer: &mut W,
+    current: &mut CursorShape,
+    wanted: CursorShape,
+) -> io::Result<()> {
+    if *current != wanted {
+        execute!(writer, SetCursorStyle::from(wanted))?;
+        *current = wanted;
+    }
+    Ok(())
 }
 
 /// xterm modifyOtherKeys level 1: report Shift-Enter and Ctrl-Enter as CSI-u.
@@ -438,6 +482,24 @@ mod tests {
             "LeaveAlternateScreen must still be written when disable_raw_mode fails; got: {:?}",
             String::from_utf8_lossy(&buf)
         );
+    }
+
+    #[test]
+    fn cursor_shape_is_written_only_when_it_changes() {
+        let mut current = CursorShape::Default;
+        let mut output = Vec::new();
+
+        for shape in [
+            CursorShape::Default,
+            CursorShape::Bar,
+            CursorShape::Bar,
+            CursorShape::Block,
+            CursorShape::Default,
+        ] {
+            apply_cursor_shape(&mut output, &mut current, shape).unwrap();
+        }
+
+        assert_eq!(output, b"\x1b[6 q\x1b[2 q\x1b[0 q");
     }
 
     #[test]

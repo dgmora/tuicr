@@ -96,7 +96,8 @@ fn should_open_the_vim_comment_box_in_insert_mode_with_the_pasted_text() {
     assert_eq!(app.input_mode, InputMode::Comment);
     assert_eq!(app.comment_buffer, "dictated");
     assert_eq!(
-        app.comment_vim_mode_label(),
+        app.comment_vim_mode_label()
+            .map(|label| (label.text, label.warn)),
         Some(("INSERT".to_string(), false))
     );
     // Still in Insert mode: a typed character extends the text.

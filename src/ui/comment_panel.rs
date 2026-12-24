@@ -8,9 +8,10 @@ use ratatui::{
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::App;
+use crate::app::{App, CommentVimLabel};
 use crate::forge::traits::ForgeKind;
 use crate::model::LineRange;
+use crate::terminal_state::CursorShape;
 use crate::theme::Theme;
 use crate::ui::styles;
 use crate::vcs::{TAB_WIDTH, tabify};
@@ -207,14 +208,20 @@ pub fn format_comment_input_lines(
     line_range: Option<LineRange>,
     is_editing: bool,
     width: usize,
-    vim_mode: Option<(&str, bool)>,
+    vim: Option<&CommentVimLabel>,
     supports_keyboard_enhancement: bool,
 ) -> (Vec<Line<'static>>, CommentCursorInfo) {
     let type_style = styles::comment_type_style(theme, comment_type.color);
     let border_style = styles::comment_border_style(theme, comment_type.color);
-    let cursor_style = Style::default()
-        .fg(theme.cursor_color)
-        .add_modifier(Modifier::UNDERLINED);
+    // A bar cursor sits between two characters, so no cell is marked under it.
+    let marks_cursor_cell = vim.is_none_or(|vim| vim.cursor != CursorShape::Bar);
+    let cursor_style = if marks_cursor_cell {
+        Style::default()
+            .fg(theme.cursor_color)
+            .add_modifier(Modifier::UNDERLINED)
+    } else {
+        Style::default()
+    };
 
     let action = if is_editing { "Edit" } else { "Add" };
     let line_info = match line_range {
@@ -243,7 +250,7 @@ pub fn format_comment_input_lines(
 
     // Top border with type label and hints. In vim mode the hints describe the
     // modal bindings and a `[MODE]` tag is shown after the type label.
-    let hint = match vim_mode {
+    let hint = match vim {
         Some(_) => "(i:insert  Alt-Enter:save  Esc:normal  :w save  :q discard)".to_string(),
         None => format!("(Tab/S-Tab:type Enter:save {newline_hint}:newline Esc:cancel)"),
     };
@@ -258,16 +265,16 @@ pub fn format_comment_input_lines(
             type_style,
         ));
     }
-    if let Some((mode, warn)) = vim_mode {
+    if let Some(vim) = vim {
         // The cancel-confirm hint is painted red to flag the destructive action.
-        let mode_style = if warn {
+        let mode_style = if vim.warn {
             Style::default()
                 .fg(theme.comment_issue)
                 .add_modifier(Modifier::BOLD)
         } else {
             type_style
         };
-        header_spans.push(Span::styled(format!("[{mode}] "), mode_style));
+        header_spans.push(Span::styled(format!("[{}] ", vim.text), mode_style));
     }
     header_spans.push(Span::styled(line_info, styles::dim_style(theme)));
     header_spans.push(Span::styled(hint, styles::dim_style(theme)));
@@ -337,13 +344,20 @@ pub fn format_comment_input_lines(
                     // Cursor char gets the cursor style; the rest stays highlighted.
                     // No trailing cell at end-of-segment — the terminal cursor
                     // (set_cursor_position) handles that position.
-                    if let Some(cursor_char) = after.chars().next() {
+                    if let Some(cursor_char) = after.chars().next().filter(|_| marks_cursor_cell) {
                         line_spans
                             .push(Span::styled(tabify(&cursor_char.to_string()), cursor_style));
                         line_spans.extend(highlighted_window_spans(
                             line_runs,
                             text,
                             cursor_in_line + cursor_char.len_utf8(),
+                            seg_end_in_line,
+                        ));
+                    } else {
+                        line_spans.extend(highlighted_window_spans(
+                            line_runs,
+                            text,
+                            cursor_in_line,
                             seg_end_in_line,
                         ));
                     }
@@ -861,6 +875,39 @@ mod tests {
     }
 
     // -- format_comment_input_lines tests --
+
+    #[test]
+    fn only_a_block_cursor_marks_the_cell_under_it() {
+        let theme = Theme::dark();
+        let underlined = |cursor| {
+            let label = CommentVimLabel {
+                text: String::new(),
+                warn: false,
+                cursor,
+            };
+            let (lines, _) = format_comment_input_lines(
+                &theme,
+                CommentTypePresentation {
+                    label: String::new(),
+                    color: Color::Reset,
+                },
+                "hello",
+                2,
+                None,
+                false,
+                80,
+                Some(&label),
+                false,
+            );
+            lines[1]
+                .spans
+                .iter()
+                .any(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+        };
+
+        assert!(underlined(CursorShape::Block));
+        assert!(!underlined(CursorShape::Bar));
+    }
 
     #[test]
     fn should_render_tabs_in_comment_input() {

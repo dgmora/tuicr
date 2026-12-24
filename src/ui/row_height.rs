@@ -1283,6 +1283,26 @@ mod tests {
     }
 
     #[test]
+    fn comment_cursor_is_a_bar_in_insert_and_a_block_otherwise() {
+        use crate::terminal_state::CursorShape;
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = section_app();
+        app.comment_vim_enabled = true;
+        assert_eq!(app.comment_cursor_shape(), CursorShape::Default);
+        app.input_mode = InputMode::Comment;
+        assert_eq!(app.comment_cursor_shape(), CursorShape::Bar);
+
+        app.ensure_comment_vim_editor();
+        let editor = app.comment_vim_editor.as_mut().unwrap();
+        editor.feed_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(app.comment_cursor_shape(), CursorShape::Block);
+
+        app.comment_vim_enabled = false;
+        assert_eq!(app.comment_cursor_shape(), CursorShape::Default);
+    }
+
+    #[test]
     fn should_show_comment_vim_mode_label_in_review_input_box() {
         let mut app = section_app();
         app.input_mode = InputMode::Comment;

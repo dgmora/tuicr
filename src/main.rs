@@ -588,6 +588,7 @@ fn main() -> anyhow::Result<()> {
                     ui::render(frame, &mut app);
                 })?;
             }
+            terminal.set_cursor_shape(app.comment_cursor_shape())?;
             execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
             needs_redraw = false;
         }

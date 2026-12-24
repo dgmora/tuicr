@@ -60,6 +60,7 @@ Subsystem invariants, loaded on demand from `AGENTS.md`. Cross-cutting rules and
 - Diff search highlighting patches `theme.search_match_bg` via `ui::text_utils::apply_search_highlight_*`.
 - With `file_list_position = "right"`, `App::focus_pane_left`/`focus_pane_right` mirror the `<leader>h`/`<leader>l` walk; mouse hit-testing reads the rendered `file_list_area`/`diff_area` rects, so it needs no change.
 - **TestBackend modal sizing**: 60%×40% on 120×24 is 72×9 (7 content rows). The submit confirmation modal needs 70% height, the submit-action picker 50% (footer line).
+- The cursor shape is set only through `TerminalSession::set_cursor_shape`, so that leaving TUI mode (quit, editor handoff, panic unwind) gives the terminal its own shape back.
 
 ## Diff watch and reloads
 

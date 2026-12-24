@@ -1,4 +1,13 @@
 use super::*;
+use crate::terminal_state::CursorShape;
+
+/// What the comment box shows about the vim editor: the header tag (`warn`
+/// paints it red) and the terminal cursor shape of the current mode.
+pub struct CommentVimLabel {
+    pub text: String,
+    pub warn: bool,
+    pub cursor: CursorShape,
+}
 
 impl App {
     /// Lazily build the vim overlay from the buffer on first key in comment mode
@@ -16,31 +25,34 @@ impl App {
         }
     }
 
-    /// Header indicator for the comment box as `(text, warn)`, or `None` when
-    /// vim is off. `warn` is true for the cancel-confirm hint so the renderer
-    /// can paint it red. Shows the in-progress `:` command-line when active,
+    /// Header indicator for the comment box, or `None` when vim is off. `warn`
+    /// is true for the cancel-confirm hint. Shows the in-progress `:` command-line when active,
     /// otherwise the pending-confirm hint, otherwise the mode label.
-    pub fn comment_vim_mode_label(&self) -> Option<(String, bool)> {
+    pub fn comment_vim_mode_label(&self) -> Option<CommentVimLabel> {
         if !self.comment_vim_enabled || self.input_mode != InputMode::Comment {
             return None;
         }
-        if let Some(cmd) = &self.comment_vim_command {
-            return Some((format!(":{cmd}"), false));
-        }
-        match self.comment_vim_pending {
-            CommentVimPending::Save => return Some(("Enter again to save".to_string(), false)),
-            CommentVimPending::Cancel => {
-                return Some(("Esc/q again to cancel".to_string(), true));
-            }
-            CommentVimPending::None => {}
-        }
-        Some((
-            self.comment_vim_editor
-                .as_ref()
-                .map_or("INSERT", CommentVimEditor::label)
-                .to_string(),
-            false,
-        ))
+        let mode = self
+            .comment_vim_editor
+            .as_ref()
+            .map_or("INSERT", CommentVimEditor::label);
+        let (text, warn) = match (&self.comment_vim_command, &self.comment_vim_pending) {
+            (Some(cmd), _) => (format!(":{cmd}"), false),
+            (None, CommentVimPending::Save) => ("Enter again to save".to_string(), false),
+            (None, CommentVimPending::Cancel) => ("Esc/q again to cancel".to_string(), true),
+            (None, CommentVimPending::None) => (mode.to_string(), false),
+        };
+        let cursor = if mode == "INSERT" {
+            CursorShape::Bar
+        } else {
+            CursorShape::Block
+        };
+        Some(CommentVimLabel { text, warn, cursor })
+    }
+
+    pub fn comment_cursor_shape(&self) -> CursorShape {
+        self.comment_vim_mode_label()
+            .map_or(CursorShape::Default, |label| label.cursor)
     }
 
     /// True while a `:` command-line is being entered in the comment box.

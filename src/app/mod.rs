@@ -2326,6 +2326,7 @@ impl AppStartupOptions<'_> {
 mod annotations;
 mod coloring;
 mod comment_vim;
+pub use comment_vim::CommentVimLabel;
 mod comments;
 mod commits;
 mod diff_load;

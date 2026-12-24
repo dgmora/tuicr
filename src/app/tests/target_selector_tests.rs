@@ -98,7 +98,8 @@ fn comment_vim_command_line_q_cancels_w_saves() {
     assert!(app.comment_vim_command_active());
     app.comment_vim_command_push('q');
     assert_eq!(
-        app.comment_vim_mode_label(),
+        app.comment_vim_mode_label()
+            .map(|label| (label.text, label.warn)),
         Some((":q".to_string(), false))
     );
     app.run_comment_vim_command();
@@ -126,7 +127,8 @@ fn comment_vim_double_enter_saves() {
     app.comment_vim_enter_normal();
     assert_eq!(app.comment_vim_pending, CommentVimPending::Save);
     assert_eq!(
-        app.comment_vim_mode_label(),
+        app.comment_vim_mode_label()
+            .map(|label| (label.text, label.warn)),
         Some(("Enter again to save".to_string(), false))
     );
     app.comment_vim_enter_normal();
@@ -150,7 +152,8 @@ fn comment_vim_double_esc_cancels() {
     app.comment_vim_esc_normal();
     assert_eq!(app.comment_vim_pending, CommentVimPending::Cancel);
     assert_eq!(
-        app.comment_vim_mode_label(),
+        app.comment_vim_mode_label()
+            .map(|label| (label.text, label.warn)),
         Some(("Esc/q again to cancel".to_string(), true))
     );
     app.comment_vim_esc_normal();
