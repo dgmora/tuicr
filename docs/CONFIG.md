@@ -74,6 +74,10 @@ backend = "libgit2"
 # on failure tuicr warns and falls back to the normal order.
 # clipboard_command = "tmux load-buffer -"
 
+# Command run when a focus action has no panel left to move to. {direction}
+# becomes left, right, up or down. It gets 1 second.
+# focus_edge_command = "zellij action move-focus {direction}"
+
 comment_types = [
   { id = "note", label = "question", definition = "ask for clarification", color = "yellow" },
   { id = "suggestion", definition = "possible improvements" },
@@ -164,6 +168,7 @@ count = true
 | `backend`                  | `libgit2`    | Git backend: `libgit2` or `cli`. Sparse-checkout repos auto-route to `cli`.                                                                                |
 | `clipboard`                | (none)       | Ordered list of clipboard mechanisms for `:clip` / visual yank, e.g. `["arboard", "osc52"]`. Values: `arboard`, `pbcopy`, `subprocess` (xclip/wl-copy), `osc52`. Omit the key for automatic per-environment detection. |
 | `clipboard_command`        | (none)       | Shell command that receives copied text on stdin, e.g. `"tmux load-buffer -"`. Tried before any other method. It must read all of the text and exit 0 within 5 seconds; a slower command is killed. If it fails or times out, tuicr copies with the normal order and warns, naming the failure and the method that copied instead: on the status bar, or on stderr after exit for the `:wq` copy. |
+| `focus_edge_command`       | (none)       | Shell command run when `focus-left`, `focus-right`, `focus-up` or `focus-down` has no panel left to move to, with `{direction}` replaced by `left`, `right`, `up` or `down`, e.g. `"zellij action move-focus {direction}"`. It must exit 0 within 1 second; a slower command is killed, and either failure shows a warning. See [Panel focus](KEYBINDINGS.md#panel-focus). |
 | `comment_types`            | (none)       | Comment categories. Untyped by default. See [Comment types](#comment-types).                                                                               |
 | `generated`                | (table)      | Collapse and progress settings for files `.gitattributes` marks `linguist-generated` or `gitlab-generated`. Collapsed by default. See [Generated files](#generated-files). |
 | `export_legend`            | `true`       | Include the `Comment types:` legend in the exported review. Superseded by `legend` under [Export](#export).                                                |

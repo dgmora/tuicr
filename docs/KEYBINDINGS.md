@@ -176,6 +176,23 @@ considers files that pass the active filters.
 | `<leader>n` | Toggle relative line numbers (also `:set relativenumber!`) |
 | `Enter` | Select file (when file list is focused) |
 
+To use the same keys for tuicr's panels and your terminal multiplexer's panes,
+set `focus_edge_command`. It runs when a focus action has no panel left to move
+to, with `{direction}` replaced by `left`, `right`, `up` or `down`:
+
+```toml
+focus_edge_command = "zellij action move-focus {direction}"
+
+[keys.global]
+"<C-h>" = "focus-left"
+```
+
+In popups and visual mode, and while typing a comment, command or search, the
+command runs straight away and focus inside tuicr does not move. Those states
+only see keys bound in [`[keys.global]`](CONFIG.md#contexts) or in their own
+context, so a binding in `[keys.normal]` works in the review panes only. tuicr
+waits for the command, for at most 1 second.
+
 ## Comment navigator
 
 Shown below the file tree when local comments or visible remote PR threads exist.

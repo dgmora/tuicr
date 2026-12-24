@@ -364,6 +364,7 @@ pub struct AppConfig {
     /// `clipboard`. A command that fails or runs past 5 seconds is killed and
     /// tuicr falls back to the normal order with a status-bar warning.
     pub clipboard_command: Option<String>,
+    pub focus_edge_command: Option<String>,
     /// `[forge]` section settings. Always present; `None` means "no override"
     /// and downstream code should treat it as `ForgeConfig::default()`.
     pub forge: Option<ForgeConfig>,
@@ -444,6 +445,7 @@ const KNOWN_KEYS: &[&str] = &[
     "username",
     "clipboard",
     "clipboard_command",
+    "focus_edge_command",
     "forge",
     "export",
     "generated",
@@ -907,6 +909,7 @@ fn load_config_from_path(path: &Path) -> Result<ConfigLoadOutcome> {
         single_file_view: read_bool(table, "single_file_view", &mut warnings),
         username: read_string(table, "username", &mut warnings),
         clipboard_command: read_non_empty_string(table, "clipboard_command", &mut warnings),
+        focus_edge_command: read_non_empty_string(table, "focus_edge_command", &mut warnings),
         clipboard: read_enum_list(
             table,
             "clipboard",
@@ -1543,6 +1546,26 @@ mod tests {
             None
         );
         assert_eq!(outcome.warnings.len(), 2);
+    }
+
+    #[test]
+    fn should_parse_focus_edge_command() {
+        let outcome = parse_config("focus_edge_command = \"tmux select-pane {direction}\"\n");
+        assert_eq!(
+            outcome.config.and_then(|cfg| cfg.focus_edge_command),
+            Some("tmux select-pane {direction}".to_string())
+        );
+        assert!(outcome.warnings.is_empty());
+    }
+
+    #[test]
+    fn should_warn_and_ignore_blank_focus_edge_command() {
+        let outcome = parse_config("focus_edge_command = \"  \"\n");
+        assert_eq!(outcome.config.and_then(|cfg| cfg.focus_edge_command), None);
+        assert_eq!(
+            outcome.warnings,
+            vec!["Warning: Config key 'focus_edge_command' cannot be empty; ignoring value"]
+        );
     }
 
     #[test]

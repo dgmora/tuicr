@@ -616,6 +616,66 @@ fn should_copy_the_selection_on_y_in_a_visual_selection() {
     assert_eq!(copied.map(|text| text.starts_with("Copied ")), Some(true));
 }
 
+/// An app whose `focus_edge_command` logs each direction it was run with.
+#[cfg(unix)]
+fn with_edge_log(mut app: App) -> (App, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    app.focus_edge_command = Some(format!(
+        "echo {{direction}} >> '{}'",
+        dir.path().join("log").display()
+    ));
+    (app, dir)
+}
+
+#[cfg(unix)]
+fn edge_log(dir: &tempfile::TempDir) -> String {
+    std::fs::read_to_string(dir.path().join("log")).unwrap_or_default()
+}
+
+#[cfg(unix)]
+#[test]
+fn should_run_the_focus_edge_command_only_past_the_outer_side_by_side_panes() {
+    for (position, outward, inward, expected) in [
+        (FileListPosition::Left, ";h", ";l", "left\nright\n"),
+        (FileListPosition::Right, ";l", ";h", "right\nleft\n"),
+    ] {
+        let (mut app, dir) = with_edge_log(review());
+        app.diff_view_mode = DiffViewMode::SideBySide;
+        app.file_list_position = position;
+        app.cursor_side = match position {
+            FileListPosition::Left => LineSide::New,
+            FileListPosition::Right => LineSide::Old,
+        };
+
+        press(&mut app, outward);
+        press(&mut app, outward);
+        assert_eq!(app.focused_panel, FocusedPanel::FileList);
+        assert_eq!(edge_log(&dir), "");
+        press(&mut app, outward);
+
+        press(&mut app, inward);
+        press(&mut app, inward);
+        assert_eq!(app.focused_panel, FocusedPanel::Diff);
+        press(&mut app, inward);
+
+        assert_eq!(edge_log(&dir), expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn should_run_the_focus_edge_command_without_moving_focus_outside_normal_mode() {
+    for mode in [InputMode::Help, InputMode::VisualSelect] {
+        let (mut app, dir) = with_edge_log(in_mode(mode));
+
+        crate::handler::dispatch_action(&mut app, A::FocusPaneLeft);
+
+        assert_eq!(app.focused_panel, FocusedPanel::Diff);
+        assert_eq!(app.input_mode, mode);
+        assert_eq!(edge_log(&dir), "left\n");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Prefix keys
 // ---------------------------------------------------------------------------

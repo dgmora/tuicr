@@ -19,10 +19,13 @@ use crate::output::{
     copy_text_to_clipboard_with, export_to_clipboard_with, export_to_file, generate_export_content,
     has_exportable_comments, has_exported_local_comments,
 };
+use crate::process::run_shell_command;
 use crate::text_edit::{
     delete_char_before, delete_word_after, delete_word_before, next_char_boundary,
     prev_char_boundary,
 };
+
+const FOCUS_EDGE_COMMAND_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Columns scrolled per horizontal mouse wheel tick. Matches the default
 /// step for keyboard arrow scrolling so the two input methods feel
@@ -344,10 +347,10 @@ fn handle_mode_independent_action(app: &mut App, invocation: &Invocation) -> boo
         Action::GoToViewportMiddle => app.go_to_viewport_middle(),
         Action::GoToViewportBottom => app.go_to_viewport_bottom(),
         Action::ToggleFileList => app.toggle_file_list(),
-        Action::FocusPaneLeft => app.focus_pane_left(),
-        Action::FocusPaneRight => app.focus_pane_right(),
-        Action::FocusPaneUp => app.focus_pane_up(),
-        Action::FocusPaneDown => app.focus_pane_down(),
+        Action::FocusPaneLeft => focus_pane(app, "left", App::focus_pane_left),
+        Action::FocusPaneRight => focus_pane(app, "right", App::focus_pane_right),
+        Action::FocusPaneUp => focus_pane(app, "up", App::focus_pane_up),
+        Action::FocusPaneDown => focus_pane(app, "down", App::focus_pane_down),
         Action::AddReviewComment => app.enter_review_comment_mode(),
         Action::ToggleDiffView => app.toggle_diff_view_mode(),
         Action::ToggleSingleFileView => app.toggle_single_file_view(),
@@ -393,6 +396,29 @@ fn handle_mode_independent_action(app: &mut App, invocation: &Invocation) -> boo
         _ => return false,
     }
     true
+}
+
+fn focus_pane(app: &mut App, direction: &str, movement: fn(&mut App)) {
+    let Some(command) = app.focus_edge_command.clone() else {
+        movement(app);
+        return;
+    };
+    if app.input_mode == InputMode::Normal {
+        let before = (app.focused_panel, app.cursor_side);
+        movement(app);
+        if before != (app.focused_panel, app.cursor_side) {
+            return;
+        }
+    }
+    let command = command.replace("{direction}", direction);
+    if let Err(failure) = run_shell_command(
+        "focus_edge_command",
+        &command,
+        "",
+        FOCUS_EDGE_COMMAND_TIMEOUT,
+    ) {
+        app.set_warning(failure);
+    }
 }
 
 /// `:q` and the quit keys. Saves unsaved changes first, but refuses when that
