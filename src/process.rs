@@ -330,7 +330,7 @@ pub(crate) fn run_shell_command(
 
     // Written from a thread so a command that never reads cannot outlast the
     // timeout. A stdin holder that escapes the group (Windows, setsid) leaves
-    // this detached thread blocked until it exits: at most one per copy.
+    // this detached thread blocked until it exits: at most one per run.
     let (written_tx, written_rx) = std::sync::mpsc::channel();
     let stdin = child.stdin.take();
     let input = text.to_owned();

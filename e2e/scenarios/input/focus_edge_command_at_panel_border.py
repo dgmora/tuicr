@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # config.toml `focus_edge_command`: a focus action with no panel left to move to runs the command with `{direction}`
-# replaced, so the same keys can leave tuicr for a tmux or zellij pane. In popups and visual mode it runs the command
-# without moving focus behind them. A failing or hanging command warns on the status bar.
+# replaced, so the same keys can leave tuicr for a tmux or zellij pane. In popups, visual mode and prompts it runs the
+# command without moving focus behind them. A failing or hanging command warns on the status bar.
 from e2e import Scenario, repos, scenario, wait_cmd
 
 KEYS = """\
 [keys.global]
 "<C-h>" = "focus-left"
+"<F2>" = "focus-right"
 """
 
 HELP = "Esc to close"
@@ -51,6 +52,13 @@ def main(s: Scenario) -> None:
     ran("left", "right", "up", "down", "left", "right", "left")
     tui.wait_for("VISUAL")
     tui.keys("Escape").wait_gone("VISUAL")
+
+    tui.keys(";h", "/", "zz").wait_for("zz")
+    tui.keys("F2")
+    ran("left", "right", "up", "down", "left", "right", "left", "right")
+    tui.keys("Escape").wait_gone("zz")
+    tui.keys(";h")  # focus stayed on the file list behind the prompt, so this is still its left edge
+    ran("left", "right", "up", "down", "left", "right", "left", "right", "left")
     tui.quit()
 
     repos.write(config, 'focus_edge_command = "exit 3"\n')

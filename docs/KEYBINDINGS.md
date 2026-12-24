@@ -187,11 +187,11 @@ focus_edge_command = "zellij action move-focus {direction}"
 "<C-h>" = "focus-left"
 ```
 
-In popups and visual mode, and while typing a comment, command or search, the
-command runs straight away and focus inside tuicr does not move. Those states
-only see keys bound in [`[keys.global]`](CONFIG.md#contexts) or in their own
-context, so a binding in `[keys.normal]` works in the review panes only. tuicr
-waits for the command, for at most 1 second.
+In popups and visual mode, and while typing a comment, command, search or file
+tree filter, the command runs straight away and focus inside tuicr does not move.
+Those states only see keys bound in [`[keys.global]`](CONFIG.md#contexts) or in
+their own context, so a binding in `[keys.normal]` works in the review panes
+only. tuicr waits for the command, for at most 1 second.
 
 ## Comment navigator
 

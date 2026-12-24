@@ -616,7 +616,6 @@ fn should_copy_the_selection_on_y_in_a_visual_selection() {
     assert_eq!(copied.map(|text| text.starts_with("Copied ")), Some(true));
 }
 
-/// An app whose `focus_edge_command` logs each direction it was run with.
 #[cfg(unix)]
 fn with_edge_log(mut app: App) -> (App, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -674,6 +673,17 @@ fn should_run_the_focus_edge_command_without_moving_focus_outside_normal_mode() 
         assert_eq!(app.input_mode, mode);
         assert_eq!(edge_log(&dir), "left\n");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn should_run_the_focus_edge_command_without_moving_focus_behind_a_file_tree_prompt() {
+    let (mut app, dir) = with_edge_log(tree_prompt());
+
+    crate::handler::dispatch_action(&mut app, A::FocusPaneLeft);
+
+    assert_eq!(app.focused_panel, FocusedPanel::Diff);
+    assert_eq!(edge_log(&dir), "left\n");
 }
 
 // ---------------------------------------------------------------------------

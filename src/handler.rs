@@ -403,7 +403,7 @@ fn focus_pane(app: &mut App, direction: &str, movement: fn(&mut App)) {
         movement(app);
         return;
     };
-    if app.input_mode == InputMode::Normal {
+    if app.input_mode == InputMode::Normal && !app.file_tree_prompt_editing() {
         let before = (app.focused_panel, app.cursor_side);
         movement(app);
         if before != (app.focused_panel, app.cursor_side) {
